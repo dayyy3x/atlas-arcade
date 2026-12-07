@@ -28,6 +28,8 @@ import PsLibrary, { type LibGame } from "./PsLibrary";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string; glyph?: string };
+/** A message that stays up until the player answers it. */
+type Prompt = { kind: "fail" | "ask" | "note"; title: string; msg: string; yes?: { label: string; run: () => void }; at: number };
 type RomGame = { id: string; name: string; art: string | null; system: "PS1" | "PS3" };
 const TABS: Tab[] = [
   { key: "main", name: "Home", logo: null, color: "#3aa0ff", glyph: "🏠" },
@@ -106,7 +108,20 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const [row, setRow] = useState<0 | 1>(1);
   const [col, setCol] = useState(0);
   const [launching, setLaunching] = useState<string | null>(null);
-  const [launchErr, setLaunchErr] = useState<string | null>(null);
+  const [launchVia, setLaunchVia] = useState("Steam");
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const promptRef = useRef<Prompt | null>(null);
+  const showPrompt = useCallback((p: Omit<Prompt, "at"> | null) => {
+    const next = p ? { ...p, at: Date.now() } : null;
+    promptRef.current = next; setPrompt(next);
+  }, []);
+  /** Ⓐ on a prompt: its action, or just close it when there isn't one. */
+  const answerPrompt = useCallback(() => {
+    const p = promptRef.current;
+    // The press that opened a prompt must not also answer it.
+    if (!p || Date.now() - p.at < 400) return;
+    showPrompt(null); p.yes?.run();
+  }, [showPrompt]);
   const [showProfile, setShowProfile] = useState(false);
   const [profile, setProfile] = useState<FullProfile | null>(null);
   const profileRef = useRef(false);
@@ -248,7 +263,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   useEffect(() => { psDeepRef.current = psDeep; }, [psDeep]);
   useEffect(() => { psCardRef.current = psCard; }, [psCard]);
   const applyPsn = useCallback((d: { games?: unknown[]; error?: string; me?: { onlineId: string; avatar: string | null; plus: boolean } | null }) => {
-    if (d?.error) setPsnErr(d.error);
+    setPsnErr(d?.error ?? null);
     if (d?.me?.onlineId) setPsnMe(d.me);
     const all = (d?.games ?? []) as { id: string; name: string; image: string | null; platform: string; minutes: number | null; lastPlayed: string | null; conceptId: string | null; kind: string }[];
     setPsnRaw(all);
@@ -300,24 +315,38 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const loadSwitch = useCallback(() => {
     fetch("/api/arcade/switch", { cache: "no-store" }).then((r) => r.json())
       .then((d) => setSwGames(Array.isArray(d?.games)
-        ? d.games.map((g: { id: string; name: string; art: string | null }) => ({ id: g.id, name: g.name, art: g.art }))
+        ? d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform }))
         : []))
       .catch(() => { /* keep whatever we had; the tab just shows empty */ });
   }, []);
   useEffect(loadSwitch, [loadSwitch]);
   usePoll(loadSwitch, REFRESH.library);
 
-  const bootSwitch = useCallback((i: number) => {
-    const g = swGamesRef.current[i]; if (!g) return;
-    launchRef.current = g.name; setLaunching(g.name); setLaunchErr(null);
-    fetch("/api/arcade/switch", {
+  // Every emulator launch. The server answers only once the game is running, has
+  // failed, or 45s pass, so what the overlay says is what actually happened.
+  const bootEmu = useCallback((route: "switch" | "ps1" | "ps2" | "ps3", via: string, id: string, name: string, replace = false) => {
+    if (launchRef.current !== null) return;
+    launchRef.current = name; setLaunching(name); setLaunchVia(via); showPrompt(null);
+    const retry = (again: boolean) => () => bootEmu(route, via, id, name, again);
+    const fail = (msg: string) => showPrompt({ kind: "fail", title: `${name} didn't start`, msg, yes: { label: "Try again", run: retry(false) } });
+    const clear = () => { if (launchRef.current === name) { launchRef.current = null; setLaunching(null); } };
+    fetch(`/api/arcade/${route}`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: g.id }),
+      body: JSON.stringify({ id, replace }),
     }).then((r) => r.json())
-      .then((d) => { if (!d?.ok) setLaunchErr(d?.error || "Ryujinx refused the boot"); })
-      .catch((e) => setLaunchErr(String(e?.message ?? e)))
-      .finally(() => window.setTimeout(() => { launchRef.current = null; setLaunching(null); setLaunchErr(null); }, 3200));
-  }, []);
+      .then((d) => {
+        clear();
+        if (d?.ok && d.state === "unconfirmed") {
+          showPrompt({ kind: "note", title: `${name} may still be loading`, msg: `${d.emu} is open, but the game hasn't shown up yet.` });
+        } else if (d?.code === "running") {
+          showPrompt({ kind: "ask", title: `${d.emu} is already open`, msg: `Starting ${name} will close it. Save your game first, or you could lose progress.`, yes: { label: `Close it and play`, run: retry(true) } });
+        } else if (!d?.ok) fail(d?.error || `${via} couldn't start it.`);
+      })
+      .catch(() => { clear(); fail("Arcade's server didn't answer."); });
+  }, [showPrompt]);
+  const bootSwitch = useCallback((i: number) => {
+    const g = swGamesRef.current[i]; if (g) bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name);
+  }, [bootEmu]);
 
   // PS1 library — real disc dumps in the PS1 games folder, booted through DuckStation.
   // Lives on the ROMs tab. bios=false means DuckStation has no BIOS yet, so a
@@ -366,42 +395,15 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   useEffect(loadPs1, [loadPs1]);
   usePoll(loadPs1, REFRESH.library);
 
-  const launchPs1 = useCallback((id: string, name: string) => {
-    launchRef.current = name; setLaunching(name); setLaunchErr(null);
-    fetch("/api/arcade/ps1", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id }),
-    }).then((r) => r.json())
-      .then((d) => { if (!d?.ok) setLaunchErr(d?.error || "the PS1 emulator refused the boot"); })
-      .catch((e) => setLaunchErr(String(e?.message ?? e)))
-      .finally(() => window.setTimeout(() => { launchRef.current = null; setLaunching(null); setLaunchErr(null); }, 3200));
-  }, []);
+  const launchPs1 = useCallback((id: string, name: string) => bootEmu("ps1", "DuckStation", id, name), [bootEmu]);
   const bootPs1 = useCallback((i: number) => {
     const g = ps1GamesRef.current[i]; if (!g) return;
     launchPs1(g.id, g.name);
   }, [launchPs1]);
-  const launchPs2 = useCallback((id: string, name: string) => {
-    launchRef.current = name; setLaunching(name); setLaunchErr(null);
-    fetch("/api/arcade/ps2", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id }),
-    }).then((r) => r.json())
-      .then((d) => { if (!d?.ok) setLaunchErr(d?.error || "PCSX2 refused the boot"); })
-      .catch((e) => setLaunchErr(String(e?.message ?? e)))
-      .finally(() => window.setTimeout(() => { launchRef.current = null; setLaunching(null); setLaunchErr(null); }, 3200));
-  }, []);
-
+  const launchPs2 = useCallback((id: string, name: string) => bootEmu("ps2", "PCSX2", id, name), [bootEmu]);
   const bootPs3 = useCallback((i: number) => {
-    const g = ps3GamesRef.current[i]; if (!g) return;
-    launchRef.current = g.name; setLaunching(g.name); setLaunchErr(null);
-    fetch("/api/arcade/ps3", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: g.id }),
-    }).then((r) => r.json())
-      .then((d) => { if (!d?.ok) setLaunchErr(d?.error || "RPCS3 refused the boot"); })
-      .catch((e) => setLaunchErr(String(e?.message ?? e)))
-      .finally(() => window.setTimeout(() => { launchRef.current = null; setLaunching(null); setLaunchErr(null); }, 3200));
-  }, []);
+    const g = ps3GamesRef.current[i]; if (g) bootEmu("ps3", "RPCS3", g.id, g.name);
+  }, [bootEmu]);
 
   // Unified store feed (Steam + PlayStation + Xbox). Auto-updates server-side;
   // stRail is which rail is focused, col (reused) is the card within it.
@@ -920,6 +922,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // tab there's no page to turn, so they fall back to walking the rail.
   const shoulder = useCallback((dir: 1 | -1) => {
     if (introRef.current) { endIntro(); return; }
+    if (promptRef.current) return;
     const k = TABS[tabRef.current].key;
     if (k === "playstation") {
       const to = dir > 0;
@@ -957,6 +960,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   const move = useCallback((dx: number, dy: number) => {
     if (introRef.current) { endIntro(); return; }
+    if (promptRef.current) return;
     if (storeDetailRef.current) return;   // detail overlay owns input
     if (launchRef.current !== null || profileRef.current) return;
     // Full-library overlay owns the pad while open — grid nav, 6 across.
@@ -1156,7 +1160,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // happened — if Steam refuses, we say so rather than pretending it started.
   const launchGame = useCallback((g: Game) => {
     if (launchRef.current !== null) return;
-    launchRef.current = g.name; setLaunching(g.name); setLaunchErr(null);
+    launchRef.current = g.name; setLaunching(g.name); setLaunchVia("Steam"); showPrompt(null);
     playSfx("launch", "arcade"); duck(); rumble(0.6, 0.8, 220);
     handOff();
     fetch("/api/arcade/launch", {
@@ -1165,12 +1169,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       body: JSON.stringify({ appid: g.appid }),
     })
       .then((r) => r.json())
-      .then((d) => { if (!d?.ok) setLaunchErr(d?.error || "Steam did not accept the launch"); })
-      .catch((e) => setLaunchErr(String(e?.message || e)))
-      .finally(() => {
-        window.setTimeout(() => { launchRef.current = null; setLaunching(null); setLaunchErr(null); }, 3200);
+      .then((d) => { if (!d?.ok) throw new Error(d?.error || "Steam didn't accept the launch"); })
+      .then(() => { window.setTimeout(() => { if (launchRef.current === g.name) { launchRef.current = null; setLaunching(null); } }, 3200); })
+      .catch((e) => {
+        launchRef.current = null; setLaunching(null);
+        handoffRef.current = false;   // nothing took the screen, so Arcade keeps it
+        showPrompt({ kind: "fail", title: `${g.name} didn't start`, msg: String(e?.message || e), yes: { label: "Try again", run: () => launchGame(g) } });
       });
-  }, [duck, rumble, handOff]);
+  }, [duck, rumble, handOff, showPrompt]);
 
   const pickCc = useCallback((id: string) => {
     if (id === "home") { toggleCc(false); setTabClamped(0, true); playSfx("select", "arcade"); return; }
@@ -1197,6 +1203,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   const select = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
+    if (promptRef.current) { answerPrompt(); return; }
     if (storeDetailRef.current) return;   // detail overlay handles its own actions
     if (homeLibRef.current) {
       const g = libRef.current[homeLibFocusRef.current];
@@ -1276,7 +1283,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     playSfx("select", bankFor(TABS[tabRef.current].key));
     launchRef.current = title; setLaunching(title); duck(); rumble(0.6, 0.8, 220);
     window.setTimeout(() => { launchRef.current = null; setLaunching(null); }, 2400);
-  }, [duck, rumble, launchGame, selectPsTile, launchXbox, endIntro, enterRail, bankFor, bootSwitch, bootPs1, bootPs3]);
+  }, [duck, rumble, launchGame, selectPsTile, launchXbox, endIntro, enterRail, bankFor, bootSwitch, bootPs1, answerPrompt]);
 
   // Arcade is its own app: backing out of a section lands on Arcade's Home, never on
   // whatever page came before it.
@@ -1286,6 +1293,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   const back = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
+    if (promptRef.current) { showPrompt(null); playSfx("back", "arcade"); return; }
     if (storeDetailRef.current) { setStoreDetail(null); playSfx("back", "arcade"); return; }
     // Was psSfx(), so Ⓑ only spoke on the PlayStation tab and every other skin
     // backed out in silence. Each tab now backs out in its own voice.
@@ -1298,7 +1306,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
     goHome();
-  }, [goHome, bankFor, endIntro]);
+  }, [goHome, bankFor, endIntro, showPrompt]);
 
   useEffect(() => {
     let raf = 0;
@@ -1355,6 +1363,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (awayRef.current) return;
+      // Typing in a box (the PSN token) must not steer the Arcade.
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
       const k = e.key;
       if (k === "ArrowRight") { e.preventDefault(); move(1, 0); }
       else if (k === "ArrowLeft") { e.preventDefault(); move(-1, 0); }
@@ -1558,18 +1568,19 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           games={swGames}
           col={col} focused={row === 1} clock={clock}
           onFocus={(i) => { colRef.current = i; setCol(i); setRow(1); }}
-          onSelect={(i) => { colRef.current = i; setCol(i); setRow(1); select(); bootSwitch(i); }}
+          onSelect={(i) => { colRef.current = i; setCol(i); setRow(1); bootSwitch(i); }}
           onShop={() => { const i = TABS.findIndex((t) => t.key === "store"); if (i >= 0) setTabClamped(i); }}
           onExit={goHome} />
       ) : active.key === "ps3" ? (
         <Ps3XmbTab
           games={ps3TabGames}
+          blocked={!!prompt || !!launching || cc}
           col={col} focused={row === 1} clock={clock}
           onFocus={(i) => { colRef.current = i; setCol(i); setRow(1); }}
           onSelect={(i) => {
             colRef.current = i; setCol(i); setRow(1);
             const g = ps3TabGames[i];
-            if (g?.needsBios) { playSfx("blocked"); setLaunchErr("Add a PS1 BIOS to the PS1 BIOS folder — DuckStation can't boot without one"); window.setTimeout(() => setLaunchErr(null), 3600); return; }
+            if (g?.needsBios) return;   // the row itself says what it needs
             if (g?.appid) { const lg = ps3SteamGames.find((x) => x.appid === g.appid); if (lg) launchGame(lg); }
             else if (g?.ps1Id) launchPs1(g.ps1Id, g.name);
             else if (g?.ps2Id) launchPs2(g.ps2Id, g.name);
@@ -1633,11 +1644,24 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       {storeDetail && <StoreDetail item={storeDetail} onClose={() => setStoreDetail(null)} />}
 
       {launching && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-[2vmin]" style={{ background: "rgba(10,10,11,0.93)" }}>
+        <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-[2vmin]" style={{ background: "rgba(10,10,11,0.93)" }}>
           <div className="h-[8vmin] w-[8vmin] animate-spin rounded-full border-[0.45vmin] border-white/12" style={{ borderTopColor: "#fafafa" }} />
-          <div className="text-[1.5vmin] tracking-[0.3em] text-[#a1a1aa]">{active.key === "store" ? "OPENING STORE" : active.key === "roms" ? "BOOTING ROM" : active.key === "ps3" ? "BOOTING PS3" : "LAUNCHING"}</div>
+          <div className="text-[1.6vmin] text-[#a1a1aa]">{launchVia === "Steam" ? "Handing to Steam" : `Waiting for ${launchVia} to start the game`}</div>
           <div className="text-[3.6vmin] font-bold">{launching}</div>
-          <div className="text-[1.25vmin]" style={{ color: launchErr ? "#fca5a5" : "#71717a" }}>{launchErr ? `launch failed — ${launchErr}` : active.key === "ps3" ? "handed to RPCS3 · Ⓑ to dismiss" : active.key === "roms" ? "handed to the emulator · Ⓑ to dismiss" : "handed to Steam · Ⓑ to dismiss"}</div>
+          <div className="text-[1.4vmin] text-[#a1a1aa]">Ⓑ to hide this</div>
+        </div>
+      )}
+
+      {prompt && (
+        <div role="alertdialog" aria-modal="true" aria-label={prompt.title} className="absolute inset-0 z-50 flex flex-col items-center justify-center text-center" style={{ background: "rgba(10,10,11,0.95)", padding: "0 14vmin" }}>
+          <div className="text-[3.6vmin] font-bold">{prompt.title}</div>
+          <div style={{ marginTop: "1.6vmin", fontSize: "2vmin", color: prompt.kind === "fail" ? "#fca5a5" : "#d4d4d8", maxWidth: "80vmin", lineHeight: 1.5 }}>{prompt.msg}</div>
+          <div className="flex" style={{ marginTop: "3.4vmin", gap: "1.6vmin" }}>
+            {prompt.yes && (
+              <button type="button" onClick={answerPrompt} style={{ padding: "1.2vmin 2.6vmin", borderRadius: "1vmin", fontSize: "1.8vmin", fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,0.2)", background: "#fafafa", color: "#0a0a0b" }}>Ⓐ {prompt.yes.label}</button>
+            )}
+            <button type="button" onClick={() => showPrompt(null)} style={{ padding: "1.2vmin 2.6vmin", borderRadius: "1vmin", fontSize: "1.8vmin", fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.1)", color: "#fafafa" }}>Ⓑ {prompt.kind === "ask" ? "Cancel" : "Close"}</button>
+          </div>
         </div>
       )}
     </div>
