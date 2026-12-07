@@ -3,9 +3,9 @@
 // All three are read server-side with no keys:
 //   • Steam       — store.steampowered.com/api/featuredcategories (specials,
 //                   top sellers, coming soon) with real cent prices + capsules.
-//   • PlayStation — the store pages ship their product data in __NEXT_DATA__
-//                   (apolloState → Product:*). Durable across their deploys,
-//                   unlike the persisted-query hashes the live grid uses.
+//   • PlayStation — the category grid its own store website reads. It only answers
+//                   queries it already knows, so each is named by a hash. Sony can
+//                   retire one, which is why there are two.
 //   • Xbox        — the PC Game Pass catalog (sigls) resolved through
 //                   displaycatalog for titles + art.
 //
@@ -69,13 +69,14 @@ async function steamRows(): Promise<StoreRow[]> {
   });
   // Valve's own hardware shows up in top-sellers with black placeholder art —
   // it's not a game and looks broken in the rail, so drop it.
-  const HW = /\b(steam\s*(machine|deck|controller|link)|valve\s*index|steam\s*vr)\b/i;
+  const HW = /\b(steam\s*(machine|deck|controller|link|frame)|valve\s*index|steam\s*vr)\b/i;
   const rows: StoreRow[] = [];
   const push = (key: string, title: string, arr: unknown[] | undefined, cs = false) => {
     const items = (arr ?? []).map((x) => toItem(x as Parameters<typeof toItem>[0], cs)).filter((i) => i.name && i.art && !HW.test(i.name)).slice(0, 18);
     if (items.length) rows.push({ key, title, platform: "steam", items });
   };
   push("steam-specials", "Steam · On Sale", j?.specials?.items);
+  push("steam-new", "Steam · New Releases", j?.new_releases?.items);
   push("steam-top", "Steam · Top Sellers", j?.top_sellers?.items);
   push("steam-soon", "Steam · Coming Soon", j?.coming_soon?.items, true);
   return rows;
@@ -93,45 +94,50 @@ function psArt(media: PsProduct["media"]): string {
   for (const role of want) { const hit = imgs.find((m) => m.role === role); if (hit?.url) return hit.url; }
   return imgs[0]?.url ?? "";
 }
-async function psPage(path: string): Promise<PsProduct[]> {
-  const html = await (await timedFetch(`https://store.playstation.com/${path}`)).text();
-  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-  if (!m) return [];
-  const apollo = (JSON.parse(m[1])?.props?.apolloState ?? {}) as Record<string, PsProduct>;
-  return Object.entries(apollo)
-    .filter(([k]) => k.startsWith("Product:"))
-    .map(([, v]) => v);
+const PS_GRID = ["4ce7d410a4db2c8b635a48c1dcec375906ff63b19dadd87e073f8fd0c0481d35", "9845afc0dbaab4965f6563fffc703f588c8e76792000e8610843b8d3ee9c4c09"];
+const PS_DEALS = "3f772501-f6f8-49b7-abac-874a88ca4897", PS_NEW = "e1699f77-77e1-43ca-a296-26d08abacb0f";
+
+/** Deals come back as products, new games as concepts (a game with several editions). */
+async function psGrid(category: string): Promise<{ concept: boolean; p: PsProduct }[]> {
+  for (const sha256Hash of PS_GRID) {
+    const q = new URLSearchParams({
+      operationName: "categoryGridRetrieve",
+      variables: JSON.stringify({ id: category, pageArgs: { size: 24, offset: 0 }, sortBy: null, filterBy: [], facetOptions: [] }),
+      extensions: JSON.stringify({ persistedQuery: { version: 1, sha256Hash } }),
+    });
+    const j = await (await timedFetch(`https://web.np.playstation.com/api/graphql/v1/op?${q}`, {
+      headers: { "content-type": "application/json", "x-psn-store-locale-override": "en-US" },
+    })).json().catch(() => null);
+    const g = j?.data?.categoryGridRetrieve as { products?: PsProduct[] | null; concepts?: PsProduct[] | null } | undefined;
+    if (g?.products?.length) return g.products.map((p) => ({ concept: false, p }));
+    if (g?.concepts?.length) return g.concepts.map((p) => ({ concept: true, p }));
+  }
+  return [];
 }
 async function playstationRows(): Promise<StoreRow[]> {
-  const [deals, latest] = await Promise.all([
-    psPage("en-us/pages/deals").catch(() => []),
-    psPage("en-us/pages/latest").catch(() => []),
-  ]);
+  const [deals, latest] = await Promise.all([psGrid(PS_DEALS).catch(() => []), psGrid(PS_NEW).catch(() => [])]);
   const seen = new Set<string>();
-  const toItem = (p: PsProduct): StoreItem | null => {
-    if (!p.id || !p.name) return null;
-    const cls = p.storeDisplayClassification || "";
-    if (/ADD_ON|ADDON/i.test(cls)) return null;
+  const toItem = ({ concept, p }: { concept: boolean; p: PsProduct }): StoreItem | null => {
+    if (!p.id || !p.name || /ADD_ON|ADDON/i.test(p.storeDisplayClassification || "")) return null;
     const art = psArt(p.media);
     if (!art) return null;
     const disc = p.price?.discountText?.match(/(\d+)/)?.[1];
     return {
-      id: `psn:${p.id}`,
+      id: concept ? `psn:concept-${p.id}` : `psn:${p.id}`,
       platform: "playstation",
       name: p.name,
       art,
       price: p.price?.isFree ? "Free" : (p.price?.discountedPrice ?? p.price?.basePrice ?? ""),
       origPrice: p.price?.discountedPrice && p.price?.basePrice && p.price.discountedPrice !== p.price.basePrice ? p.price.basePrice : undefined,
       discount: disc ? Number(disc) : undefined,
-      url: `https://store.playstation.com/en-us/product/${p.id}`,
+      url: `https://store.playstation.com/en-us/${concept ? "concept" : "product"}/${p.id}`,
     };
   };
-  const mk = (arr: PsProduct[]) => arr.map(toItem).filter((x): x is StoreItem => !!x)
+  const mk = (arr: { concept: boolean; p: PsProduct }[]) => arr.map(toItem).filter((x): x is StoreItem => !!x)
     .filter((i) => (seen.has(i.id) ? false : seen.add(i.id))).slice(0, 18);
   const rows: StoreRow[] = [];
-  const dealItems = mk(deals);
+  const dealItems = mk(deals), latestItems = mk(latest);
   if (dealItems.length) rows.push({ key: "psn-deals", title: "PlayStation · Deals", platform: "playstation", items: dealItems });
-  const latestItems = mk(latest);
   if (latestItems.length) rows.push({ key: "psn-latest", title: "PlayStation · New Releases", platform: "playstation", items: latestItems });
   return rows;
 }
@@ -242,7 +248,8 @@ async function xboxDetail(bigId: string): Promise<StoreDetail | null> {
 }
 
 async function psDetail(pid: string): Promise<StoreDetail | null> {
-  const html = await (await timedFetch(`https://store.playstation.com/en-us/product/${pid}`)).text();
+  const path = pid.startsWith("concept-") ? `concept/${pid.slice(8)}` : `product/${pid}`;
+  const html = await (await timedFetch(`https://store.playstation.com/en-us/${path}`)).text();
   const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   if (!m) return null;
   const apollo = (JSON.parse(m[1])?.props?.apolloState ?? {}) as Record<string, PsProduct & { descriptions?: { value?: string }[]; longText?: string }>;
@@ -263,7 +270,7 @@ async function psDetail(pid: string): Promise<StoreDetail | null> {
     price: p.price?.isFree ? "Free" : (p.price?.discountedPrice ?? p.price?.basePrice ?? ""),
     origPrice: p.price?.discountedPrice && p.price?.basePrice && p.price.discountedPrice !== p.price.basePrice ? p.price.basePrice : undefined,
     discount: p.price?.discountText?.match(/(\d+)/) ? Number(p.price!.discountText!.match(/(\d+)/)![1]) : undefined,
-    url: `https://store.playstation.com/en-us/product/${pid}`,
+    url: `https://store.playstation.com/en-us/${path}`,
   };
 }
 
@@ -276,7 +283,7 @@ export async function getStoreDetail(id: string): Promise<StoreDetail | null> {
   try {
     if (platform === "steam") d = await steamDetail(raw);
     else if (platform === "xbox") d = await xboxDetail(raw);
-    else if (platform === "playstation") d = await psDetail(raw);
+    else if (platform === "psn") d = await psDetail(raw);
   } catch { d = null; }
   if (d) detailCache.set(id, { at: Date.now(), d });
   return d;
