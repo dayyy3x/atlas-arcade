@@ -13,7 +13,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const exec = promisify(execFile);
@@ -54,7 +54,12 @@ function write(s: Store) {
 }
 
 export function setNpsso(npsso: string) {
-  write({ ...read(), npsso: npsso.trim(), accessToken: undefined, expiresAt: undefined });
+  // Start clean: keeping the old refresh token would stay signed in as the old account.
+  write({ npsso: npsso.trim() });
+}
+/** Forget the PSN sign-in on this PC: the npsso and every token made from it. */
+export function unlinkPsn() {
+  rmSync(STORE, { force: true });
 }
 export function isLinked(): boolean {
   return !!CLIENT_ID && !!read().npsso;
