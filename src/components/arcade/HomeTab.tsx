@@ -258,14 +258,14 @@ export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, f
 
   if (!featured) {
     return (
-      <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 grid place-items-center" style={{ color: T3, fontSize: "1.4vmin" }}>
+      <div className="absolute bottom-0 right-0 top-0 z-10 grid place-items-center" style={{ left: "var(--rail)", color: T3, fontSize: "1.4vmin" }}>
         Reading your library…
       </div>
     );
   }
 
   return (
-    <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 flex" style={{ color: T1, gap: "1.6vmin", padding: "2.2vmin 2.2vmin 2.4vmin",
+    <div className="absolute bottom-0 right-0 top-0 z-10 flex" style={{ left: "var(--rail)", color: T1, gap: "1.6vmin", padding: "2.2vmin 2.2vmin 2.4vmin",
       }}>
       <GameBackdrop art={featured.tint} />
       <style jsx global>{`

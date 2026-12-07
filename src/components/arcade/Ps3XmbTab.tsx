@@ -75,7 +75,7 @@ export default function Ps3XmbTab({ games, clock, onSelect, blocked = false }: {
   }, []);
 
   return (
-    <div data-native-scroll className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 flex flex-col" style={{ background: "#14181f" }}>
+    <div data-native-scroll className="absolute bottom-0 right-0 top-0 z-10 flex flex-col" style={{ left: "var(--rail)", background: "#14181f" }}>
       <div className="flex items-baseline justify-between" style={{ padding: "4vmin 5vmin 2vmin" }}>
         <span style={{ fontSize: "3.4vmin", fontWeight: 700 }}>PlayStation classics</span>
         <span style={{ fontSize: "2vmin", color: "#b7c0cc" }}>{clock}</span>

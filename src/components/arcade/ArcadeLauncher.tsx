@@ -13,6 +13,7 @@ import AllGames, { type AllGamesApi, type AnyGame } from "./AllGames";
 import HomeTab, { COMMUNITY_N, HOME_RECENT_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
 import BrandMark from "./BrandMark";
 import RailButton, { RAIL_ICONS, RailStyles } from "./RailButton";
+import { useSidebar } from "./useSidebar";
 import ProfileView, { type FullProfile, type ProfileApi } from "./ProfileView";
 import PlayStationTab, { type PsTile } from "./PlayStationTab";
 import XboxNxeTab, { type XboxGame } from "./XboxNxeTab";
@@ -206,6 +207,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // rail only moves this, and Ⓐ (or right) is what actually enters that tab. A
   // console shouldn't boot just because you scrolled past it.
   const [rail, setRail] = useState(0);
+  const { tucked, peek, setPeek, toggle: toggleSidebar } = useSidebar();
   const railRef = useRef(0);
   useEffect(() => { railRef.current = rail; }, [rail]);
   useEffect(() => { tabRef.current = tab; }, [tab]);
@@ -615,6 +617,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       detail: psnMe ? "open your profile" : "not linked" },
     { id: "music", label: audio.music ? "Music on" : "Music off", icon: "music", on: audio.music, detail: "background music" },
     { id: "sfx", label: audio.sfx ? "Sounds on" : "Sounds off", icon: "sound", on: audio.sfx, detail: "menu and startup sounds" },
+    { id: "sidebar", label: tucked ? "Sidebar hidden" : "Sidebar showing", icon: "sidebar", on: !tucked, detail: "keep it open, or tuck it away until you need it" },
     { id: "health", label: "Health", icon: "health", detail: "see what works and fix what doesn't" },
     { id: "power", label: "Power", icon: "power", danger: true,
       detail: "quit Remote Play — the PS5 itself can't be powered off from here" },
@@ -1252,6 +1255,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const pickCc = useCallback((id: string) => {
     if (id === "home") { toggleCc(false); setTabClamped(0, true); playSfx("select", "arcade"); return; }
     if (id === "music" || id === "sfx") { toggleAudio(id); playSfx("select"); return; }
+    if (id === "sidebar") { toggleSidebar(); playSfx("select"); return; }
     if (id === "health") { toggleCc(false); openHealth(true); playSfx("select"); return; }
     if (id === "profile") { toggleCc(false); setShowProfile(true); playSfx("select"); return; }
     if (id === "friends") { toggleCc(false); setShowProfile(true); playSfx("select"); return; }
@@ -1272,7 +1276,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       return;
     }
     playSfx("blocked");   // notifications / controller are readouts, not buttons
-  }, [toggleCc, setTabClamped, openHealth, toggleAudio]);
+  }, [toggleCc, setTabClamped, openHealth, toggleAudio, toggleSidebar]);
 
   // Store ids carry their platform, so "installed" is a lookup in the real libraries.
   const steamOwned = (id: string) => libAll.find((g) => `steam:${g.appid}` === id);
@@ -1459,13 +1463,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         // In the Store, search the stores; anywhere else, search the games you have.
         if (TABS[tabRef.current].key === "store" && !allRef.current) storeTabApi.current?.search(); else openAll(true);
       }
+      else if (k === "b" && !e.ctrlKey && !e.metaKey) toggleSidebar();
       else if (k === "c" && !e.ctrlKey && !e.metaKey) toggleCc();
       else if (k === "]" || k === "e") shoulder(1);
       else if (k === "[" || k === "q") shoulder(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, select, back, shoulder, toggleCc, openAll]);
+  }, [move, select, back, shoulder, toggleCc, openAll, toggleSidebar]);
 
   // Touch: a horizontal finger-swipe scrolls through the games with real fling
   // momentum — it feeds the same move() engine the d-pad and arrows use, so it
@@ -1582,13 +1587,21 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const romSystemByName = new Map(ps1Games.map((g) => [g.name, g.system] as const));
 
   return (
-    <div id="arcade-root" data-away={away ? "1" : "0"} className="fixed inset-0 select-none overflow-hidden" style={{ ["--accent" as string]: active.key === "ps3" ? "#bf7bff" : active.key === "switch" ? "#ff5a66" : active.color, fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#f4f4f5", background: "radial-gradient(ellipse at 22% -12%, rgba(255,255,255,0.055), transparent 58%), #0a0a0b" }}>
+    <div id="arcade-root" data-away={away ? "1" : "0"} className="fixed inset-0 select-none overflow-hidden" style={{ ["--rail" as string]: tucked ? "0vmin" : "10vmin", ["--accent" as string]: active.key === "ps3" ? "#bf7bff" : active.key === "switch" ? "#ff5a66" : active.color, fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#f4f4f5", background: "radial-gradient(ellipse at 22% -12%, rgba(255,255,255,0.055), transparent 58%), #0a0a0b" }}>
       {/* back hint */}
 
       {/* ── SIDEBAR ── */}
-      <div data-arcade-chrome className="absolute bottom-0 left-0 top-0 z-20 flex w-[10vmin] flex-col items-center" style={{ paddingTop: "3.4vmin", paddingBottom: "3.2vmin" }}>
+      {/* Tucked away, it comes back over the page when the pointer reaches the edge or the
+          controller moves onto it, and the page doesn't shift underneath. */}
+      <RailStyles />
+      {tucked && (
+        <button type="button" data-arcade-chrome className="rail-tab z-20" aria-label="Show sidebar" title="Show sidebar (B)" onMouseEnter={() => setPeek(true)} onClick={toggleSidebar}>
+          <svg viewBox="0 0 12 24" width="70%" aria-hidden="true"><path d="m3 6 6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      )}
+      <div data-arcade-chrome data-shown={!tucked || peek || row === 0 ? "1" : "0"} data-over={tucked ? "1" : "0"} onMouseLeave={() => setPeek(false)}
+        className="rail absolute bottom-0 left-0 top-0 z-20 flex w-[10vmin] flex-col items-center" style={{ paddingTop: "3.4vmin", paddingBottom: "3.2vmin" }}>
         {/* brand mark — pinned top */}
-        <RailStyles />
         <BrandMark size={3.4} />
 
         {/* section icons — vertically centred in the rail */}
@@ -1608,6 +1621,9 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         })}
         </div>
         <div className="flex flex-none flex-col" style={{ gap: "1vmin" }}>
+          <RailButton label={tucked ? "Keep sidebar open" : "Hide sidebar"} title={tucked ? "Keep sidebar open (B)" : "Hide sidebar (B)"} onClick={toggleSidebar}>
+            <svg viewBox="0 0 24 24" width="54%" height="54%" aria-hidden="true">{tucked ? RAIL_ICONS.pin : RAIL_ICONS.tuck}</svg>
+          </RailButton>
           {([["music", "music", "Music"], ["sfx", "sound", "Sounds"]] as const).map(([k, icon, label]) => (
             <RailButton key={k} label={label} title={`${label} ${audio[k] ? "on" : "off"}`} pressed={audio[k]} onClick={() => toggleAudio(k)}>
               <span className="relative block" style={{ opacity: audio[k] ? 1 : 0.6 }}><Icon name={icon} />{!audio[k] && <Slash />}</span>
@@ -1717,14 +1733,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       ) : (
       <>
       {/* hero */}
-      <div className="absolute left-[13vmin] top-[14vmin] z-10 max-w-[54vw]">
+      <div className="absolute top-[14vmin] z-10 max-w-[54vw]" style={{ left: "calc(var(--rail) + 3vmin)" }}>
         <div className="text-[1.6vmin] font-bold tracking-[0.3em]" style={{ color: active.color }}>{active.name.toUpperCase()}</div>
         <div className="mt-[1vmin] text-[6vmin] font-extrabold leading-[1.05]" style={{ textShadow: "0 0.4vmin 2vmin rgba(0,0,0,0.5)" }}>{heroTitle}</div>
         <div className="mt-[1.4vmin] text-[1.6vmin] tracking-[0.14em] text-slate-400">{heroSub}</div>
       </div>
 
       {/* rail */}
-      <div className="absolute bottom-[9vmin] left-[13vmin] right-0 z-10 h-[26vmin] overflow-hidden">
+      <div className="absolute bottom-[9vmin] right-0 z-10 h-[26vmin] overflow-hidden" style={{ left: "calc(var(--rail) + 3vmin)" }}>
         {games.length === 0 ? (
           <div className="flex h-full items-center pb-[4vmin] text-[1.8vmin] tracking-[0.1em] text-slate-500">{EMPTY_MSG[active.key] || "Nothing here yet."}</div>
         ) : (

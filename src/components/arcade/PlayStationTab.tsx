@@ -123,7 +123,7 @@ export default function PlayStationTab({
         style={{ transform: deep ? "translateY(-22vmin)" : "none" }}>
 
       {/* ── header: Games | Media · avatar · clock ── */}
-      <div className="absolute flex items-center" style={{ top: "3.4vmin", left: "16vmin", gap: "3.4vmin" }}>
+      <div className="absolute flex items-center" style={{ top: "3.4vmin", left: "calc(var(--rail) + 6vmin)", gap: "3.4vmin" }}>
         {([["Games", false], ["Media", true]] as const).map(([label, isMedia]) => (
           <button key={label} type="button" onClick={() => onMedia(isMedia)}
             disabled={isMedia && !mediaCount}
@@ -161,7 +161,7 @@ export default function PlayStationTab({
       {/* ── tile rail: small squares, focused one grows into a labelled card.
              With a full library this runs past the right edge, so it slides to
              keep the focused tile in view. ── */}
-      <div className="absolute overflow-hidden" style={{ top: "9vmin", left: "13vmin", right: 0, height: "20vmin" }}>
+      <div className="absolute overflow-hidden" style={{ top: "9vmin", left: "calc(var(--rail) + 3vmin)", right: 0, height: "20vmin" }}>
       <div className="flex transition-transform duration-300 ease-out"
         style={{ paddingTop: "1.5vmin", gap: "1.1vmin", alignItems: "flex-start",
                  transform: `translateX(${-Math.max(0, col - 8) * 8.5}vmin)` }}>
@@ -206,7 +206,7 @@ export default function PlayStationTab({
       </div>
 
       {/* ── selection line + launch, sitting where PS5 puts the tile label ── */}
-      <div className="absolute" style={{ top: "28vmin", left: "13vmin", maxWidth: "48vmin" }}>
+      <div className="absolute" style={{ top: "28vmin", left: "calc(var(--rail) + 3vmin)", maxWidth: "48vmin" }}>
         <div style={{ fontSize: "1.5vmin", color: "rgba(255,255,255,0.8)", lineHeight: 1.5 }}>
           {sel?.sub}
         </div>
@@ -259,7 +259,7 @@ export default function PlayStationTab({
       </div>
 
       {/* ── official news block ── */}
-      {!linking && <div className="absolute" style={{ top: "40vmin", left: "13vmin", maxWidth: "50vmin" }}>
+      {!linking && <div className="absolute" style={{ top: "40vmin", left: "calc(var(--rail) + 3vmin)", maxWidth: "50vmin" }}>
         {hero ? (
           <>
             <div style={{ fontSize: "1.6vmin", color: "rgba(255,255,255,0.82)" }}>
@@ -282,7 +282,7 @@ export default function PlayStationTab({
       {/* ── bottom card row, running off the right edge like the console ── */}
       {cards.length > 0 && (
         <div className="absolute flex transition-transform duration-300 ease-out"
-          style={{ bottom: "3vmin", left: "13vmin", right: 0, gap: "1.4vmin",
+          style={{ bottom: "3vmin", left: "calc(var(--rail) + 3vmin)", right: 0, gap: "1.4vmin",
                    transform: deep ? "translateY(-9vmin)" : "none" }}>
           {cards.map((c, i) => (
             <a key={c.link} href={c.link} target="_blank" rel="noreferrer"
