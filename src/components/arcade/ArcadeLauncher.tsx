@@ -25,6 +25,7 @@ import { armSfxUnlock, onSfxBlocked, playSfx, setSfxMuted, type Bank, type Sfx }
 import { usePoll, REFRESH } from "@/lib/usePoll";
 import ControlCenter, { type QuickSlot } from "./ControlCenter";
 import PsLibrary, { type LibGame } from "./PsLibrary";
+import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string; glyph?: string };
@@ -61,7 +62,7 @@ const STORE_PRICE: Record<string, string> = {
   "Stellar Blade": "$69.99", "Palworld": "$29.99", "Hades II": "$29.99", "Star Wars Outlaws": "$59.99",
 };
 const PS_CARDS = 6;
-const CC_CHIPS = 6;
+const CC_CHIPS = 7;
 const EMPTY_MSG: Record<string, string> = {
   playstation: "Link your PlayStation account to stream your library (Phase 6)",
   switch: "Switch games load from Ryujinx (Phase 3)",
@@ -122,6 +123,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (!p || Date.now() - p.at < 400) return;
     showPrompt(null); p.yes?.run();
   }, [showPrompt]);
+  const [health, setHealth] = useState(false);
+  const healthRef = useRef(false);
+  const healthApi = useRef<HealthApi | null>(null);
+  const openHealth = useCallback((on: boolean) => { healthRef.current = on; setHealth(on); }, []);
   const [showProfile, setShowProfile] = useState(false);
   const [profile, setProfile] = useState<FullProfile | null>(null);
   const profileRef = useRef(false);
@@ -552,6 +557,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     { id: "profile", label: psnMe?.onlineId ?? "Profile", icon: "profile",
       art: psnMe?.avatar ?? null, live: !!psnMe,
       detail: psnMe ? "open your profile" : "not linked" },
+    { id: "health", label: "Health", icon: "health", detail: "see what works and fix what doesn't" },
     { id: "power", label: "Power", icon: "power", danger: true,
       detail: "quit Remote Play — the PS5 itself can't be powered off from here" },
   ];
@@ -922,7 +928,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // tab there's no page to turn, so they fall back to walking the rail.
   const shoulder = useCallback((dir: 1 | -1) => {
     if (introRef.current) { endIntro(); return; }
-    if (promptRef.current) return;
+    if (promptRef.current || healthRef.current) return;
     const k = TABS[tabRef.current].key;
     if (k === "playstation") {
       const to = dir > 0;
@@ -961,6 +967,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const move = useCallback((dx: number, dy: number) => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) return;
+    if (healthRef.current) {
+      if (dx) healthApi.current?.move(dx > 0 ? 1 : -1); else if (dy) healthApi.current?.scroll(dy > 0 ? 1 : -1);
+      return;
+    }
     if (storeDetailRef.current) return;   // detail overlay owns input
     if (launchRef.current !== null || profileRef.current) return;
     // Full-library overlay owns the pad while open — grid nav, 6 across.
@@ -1180,6 +1190,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   const pickCc = useCallback((id: string) => {
     if (id === "home") { toggleCc(false); setTabClamped(0, true); playSfx("select", "arcade"); return; }
+    if (id === "health") { toggleCc(false); openHealth(true); playSfx("select"); return; }
     if (id === "profile") { toggleCc(false); setShowProfile(true); playSfx("select"); return; }
     if (id === "friends") { toggleCc(false); setShowProfile(true); playSfx("select"); return; }
     if (id === "power") {
@@ -1199,11 +1210,12 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       return;
     }
     playSfx("blocked");   // notifications / controller are readouts, not buttons
-  }, [toggleCc, setTabClamped]);
+  }, [toggleCc, setTabClamped, openHealth]);
 
   const select = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { answerPrompt(); return; }
+    if (healthRef.current) { healthApi.current?.select(); return; }
     if (storeDetailRef.current) return;   // detail overlay handles its own actions
     if (homeLibRef.current) {
       const g = libRef.current[homeLibFocusRef.current];
@@ -1294,6 +1306,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const back = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { showPrompt(null); playSfx("back", "arcade"); return; }
+    if (healthRef.current) { openHealth(false); playSfx("back", "arcade"); return; }
     if (storeDetailRef.current) { setStoreDetail(null); playSfx("back", "arcade"); return; }
     // Was psSfx(), so Ⓑ only spoke on the PlayStation tab and every other skin
     // backed out in silence. Each tab now backs out in its own voice.
@@ -1306,7 +1319,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
     goHome();
-  }, [goHome, bankFor, endIntro, showPrompt]);
+  }, [goHome, bankFor, endIntro, showPrompt, openHealth]);
 
   useEffect(() => {
     let raf = 0;
@@ -1497,6 +1510,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           );
         })}
         </div>
+        <button type="button" onClick={() => { openHealth(true); playSfx("select", "arcade"); }} title="Arcade health" aria-label="Arcade health"
+          className="grid flex-none place-items-center"
+          style={{ width: "5vmin", height: "5vmin", borderRadius: "1.6vmin", cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.7)" }}>
+          <svg viewBox="0 0 24 24" width="55%" height="55%" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4.5 12 2.5-6H21" /></svg>
+        </button>
       </div>
 
       {audioBlocked && (
@@ -1574,7 +1592,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       ) : active.key === "ps3" ? (
         <Ps3XmbTab
           games={ps3TabGames}
-          blocked={!!prompt || !!launching || cc}
+          blocked={!!prompt || !!launching || health || cc}
           col={col} focused={row === 1} clock={clock}
           onFocus={(i) => { colRef.current = i; setCol(i); setRow(1); }}
           onSelect={(i) => {
@@ -1642,6 +1660,9 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       )}
 
       {storeDetail && <StoreDetail item={storeDetail} onClose={() => setStoreDetail(null)} />}
+
+      {health && <HealthView apiRef={healthApi} onClose={() => openHealth(false)}
+        onUnlinked={() => { setPsnMe(null); loadPsn(); }} />}
 
       {launching && (
         <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-[2vmin]" style={{ background: "rgba(10,10,11,0.93)" }}>
