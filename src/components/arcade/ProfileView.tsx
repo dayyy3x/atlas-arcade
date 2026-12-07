@@ -67,7 +67,7 @@ function Activity({ g, installed, onPlay, onHide }: { g: RecentGame; installed: 
     <div className="sp-game relative" style={{ padding: `${u(8)} ${u(10)} ${u(a ? 18 : 8)}`, background: "rgba(0,0,0,0.45)", borderRadius: u(3) }}>
       <div className="flex" style={{ gap: u(8) }}>
         <a href={`https://steamcommunity.com/app/${g.appid}`} target="_blank" rel="noreferrer" aria-label={`${g.name} on Steam`} className="flex-none"
-          style={{ width: u(184), height: u(69), background: `#1b2838 center / cover url("https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg")` }} />
+          style={{ width: u(184), height: u(69), background: `#1b2838 center / cover url("/api/arcade/steamart?app=${g.appid}&kind=header")` }} />
         <div className="flex-1" style={{ minWidth: 0, paddingTop: u(10), fontSize: u(14), color: "#fff" }}>
           {g.name}
           <div className="sp-tools flex" style={{ marginTop: u(8), gap: u(8) }}>
