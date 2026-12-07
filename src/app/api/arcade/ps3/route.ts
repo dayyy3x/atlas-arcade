@@ -5,7 +5,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { EMUS, launchResponse, isOlderPlayStationIso } from "@/lib/arcadeEmulators";
+import { EMUS, emuBlocked, launchResponse, isOlderPlayStationIso } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +87,7 @@ function scan(): Game[] {
       if (seen.has(id)) continue;
       seen.add(id);
       games.push({ id, name, art: artFor(id), system: "PS3", file: p,
-        blocked: isOlderPlayStationIso(p) ? "This is a PS1 or PS2 disc, so RPCS3 can't run it. It's in the PS3 games folder by mistake." : null });
+        blocked: isOlderPlayStationIso(p) ? "This is a PS1 or PS2 disc, so it can't run as a PS3 game" : null });
     }
   }
   games.sort((a, b) => a.name.localeCompare(b.name));
@@ -98,7 +98,8 @@ function scan(): Game[] {
 const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
-  return Response.json({ ok: true, source: "rpcs3", games: scan().map(pub) });
+  const missing = emuBlocked("rpcs3");
+  return Response.json({ ok: true, source: "rpcs3", games: scan().map((g) => ({ ...pub(g), blocked: missing ?? g.blocked })) });
 }
 
 export async function POST(req: Request) {

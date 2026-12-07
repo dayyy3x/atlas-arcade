@@ -6,7 +6,7 @@
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { EMUS, launchResponse } from "@/lib/arcadeEmulators";
+import { EMUS, emuBlocked, launchResponse } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +77,8 @@ function biosPresent(): boolean {
 const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
-  return Response.json({ ok: true, source: "pcsx2", bios: biosPresent(), games: scan().map(pub) });
+  const blocked = emuBlocked("pcsx2") ?? (biosPresent() ? null : "Needs a BIOS from your own PS2");
+  return Response.json({ ok: true, source: "pcsx2", bios: biosPresent(), games: scan().map((g) => ({ ...pub(g), blocked })) });
 }
 
 export async function POST(req: Request) {

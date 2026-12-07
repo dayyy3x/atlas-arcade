@@ -35,7 +35,8 @@ type Tab = { key: string; name: string; logo: string | null; color: string; glyp
 const EMPTY_SHELF: Shelf = { favorites: [], hidden: [] };
 /** A message that stays up until the player answers it. */
 type Prompt = { kind: "fail" | "ask" | "note"; title: string; msg: string; yes?: { label: string; run: () => void }; at: number };
-type RomGame = { id: string; name: string; art: string | null; system: "PS1" | "PS3" };
+type Blockable = { /** Why it can't start right now, if it can't. */ blocked?: string | null };
+type RomGame = Blockable & { id: string; name: string; art: string | null; system: "PS1" | "PS3" };
 const TABS: Tab[] = [
   { key: "main", name: "Home", logo: null, color: "#3aa0ff", glyph: "🏠" },
   { key: "playstation", name: "PlayStation", logo: "/arcade/logos/playstation.svg", color: "#3a9bff" },
@@ -357,7 +358,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const loadSwitch = useCallback(() => {
     fetch("/api/arcade/switch", { cache: "no-store" }).then((r) => r.json())
       .then((d) => setSwGames(Array.isArray(d?.games)
-        ? d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform }))
+        ? d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform, blocked: g.blocked }))
         : []))
       .catch(() => { /* keep whatever we had; the tab just shows empty */ });
   }, []);
@@ -399,11 +400,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const ps1GamesRef = useRef<RomGame[]>([]);
   useEffect(() => { ps1GamesRef.current = ps1Games; }, [ps1Games]);
   // PS2 dumps (God of War II, …) — scanned from the PS2 games folder, booted via PCSX2.
-  const [ps2GamesAll, setPs2Games] = useState<{ id: string; name: string; art: string | null }[]>([]);
+  const [ps2GamesAll, setPs2Games] = useState<({ id: string; name: string; art: string | null } & Blockable)[]>([]);
   const ps2Games = useMemo(() => ps2GamesAll.filter((g) => !shelf.hidden.includes(`ps2:${g.id}`)), [ps2GamesAll, shelf.hidden]);
   // PS3 lives on its own XMB tab now — kept separate from the PS1 ROMs rail so
   // each boots through its own emulator (RPCS3 vs DuckStation).
-  const [ps3GamesAll, setPs3Games] = useState<Ps3Game[]>([]);
+  const [ps3GamesAll, setPs3Games] = useState<(Ps3Game & Blockable)[]>([]);
   const ps3Games = useMemo(() => ps3GamesAll.filter((g) => !shelf.hidden.includes(`ps3:${g.id}`)), [ps3GamesAll, shelf.hidden]);
   const ps3GamesRef = useRef<Ps3Game[]>([]);
   useEffect(() => { ps3GamesRef.current = ps3Games; }, [ps3Games]);
@@ -429,8 +430,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       fetch("/api/arcade/ps3", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
       fetch("/api/arcade/ps2", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
     ]).then(([p1, p3, p2]) => {
-      const list = (d: { games?: { id: string; name: string; art: string | null }[] } | null) =>
-        Array.isArray(d?.games) ? d.games.map((g) => ({ id: g.id, name: g.name, art: g.art })) : [];
+      const list = (d: { games?: ({ id: string; name: string; art: string | null } & Blockable)[] } | null) =>
+        Array.isArray(d?.games) ? d.games.map((g) => ({ id: g.id, name: g.name, art: g.art, blocked: g.blocked })) : [];
       if (p1) setPs1Games(list(p1).map((g) => ({ ...g, system: "PS1" as const })).sort((a, b) => a.name.localeCompare(b.name)));
       if (p3) setPs3Games(list(p3).sort((a, b) => a.name.localeCompare(b.name)));
       if (p2) setPs2Games(list(p2).sort((a, b) => a.name.localeCompare(b.name)));
@@ -1527,16 +1528,20 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     };
   }, [move]);
 
+  const ready = { blocked: null, kind: "game" as const, note: null };
+  const noRemote = psRemote === false ? "Remote Play isn't installed" : null;
   const everyGame: Omit<AnyGame, "favorite" | "hidden">[] = [
-    ...libAll.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, note: null, run: () => launchGame(g) })),
-    ...xbGamesAll.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, note: g.installed ? null : "Opens the Microsoft Store", run: () => launchXboxGame(g) })),
-    ...swGamesAll.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, note: null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
-    ...ps1GamesAll.map((g) => ({ key: `ps1:${g.id}`, name: g.name, platform: "PS1", art: g.art, note: null, run: () => launchPs1(g.id, g.name) })),
-    ...ps2GamesAll.map((g) => ({ key: `ps2:${g.id}`, name: g.name, platform: "PS2", art: g.art, note: null, run: () => launchPs2(g.id, g.name) })),
-    ...ps3GamesAll.map((g) => ({ key: `ps3:${g.id}`, name: g.name, platform: "PS3", art: g.art, note: null, run: () => bootEmu("ps3", "RPCS3", g.id, g.name) })),
-    ...psnRaw.filter((g) => g.kind !== "app").map((g) => ({ key: `psn:${g.id}`, name: g.name, platform: g.platform, art: g.image, note: "Opens Remote Play", run: launchRemotePlay })),
+    ...libAll.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, ...ready, run: () => launchGame(g) })),
+    ...xbGamesAll.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, ...ready, ...(g.installed ? {} : { kind: "store" as const, note: "Opens the Microsoft Store" }), run: () => launchXboxGame(g) })),
+    ...swGamesAll.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, ...ready, blocked: g.blocked ?? null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
+    ...ps1GamesAll.map((g) => ({ key: `ps1:${g.id}`, name: g.name, platform: "PS1", art: g.art, ...ready, blocked: g.blocked ?? null, run: () => launchPs1(g.id, g.name) })),
+    ...ps2GamesAll.map((g) => ({ key: `ps2:${g.id}`, name: g.name, platform: "PS2", art: g.art, ...ready, blocked: g.blocked ?? null, run: () => launchPs2(g.id, g.name) })),
+    ...ps3GamesAll.map((g) => ({ key: `ps3:${g.id}`, name: g.name, platform: "PS3", art: g.art, ...ready, blocked: g.blocked ?? null, run: () => bootEmu("ps3", "RPCS3", g.id, g.name) })),
+    ...psnRaw.filter((g) => g.kind !== "app").map((g) => ({ key: `psn:${g.id}`, name: g.name, platform: g.platform, art: g.image, ...ready, note: "Opens Remote Play", blocked: noRemote, run: launchRemotePlay })),
   ];
   const allGames: AnyGame[] = everyGame
+    // A blocked game says why instead of trying and failing.
+    .map((g) => (g.blocked ? { ...g, run: () => showPrompt({ kind: "note", title: `${g.name} can't start yet`, msg: `${g.blocked}.` }) } : g))
     .map((g) => ({ ...g, favorite: shelf.favorites.includes(g.key), hidden: shelf.hidden.includes(g.key) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   // Home's rail: favorites from any console first, then the rest of Steam, newest played first.

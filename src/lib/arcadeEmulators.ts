@@ -9,7 +9,7 @@
 // variables, never spliced into the script text.
 
 import { execFile, spawn } from "node:child_process";
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 export type EmuId = "ryujinx" | "cemu" | "duckstation" | "pcsx2" | "rpcs3";
@@ -63,6 +63,14 @@ export const EMUS: Record<EmuId, Emu> = {
     failMsg: "RPCS3 couldn't open this game. The file may be damaged or not a PS3 disc.",
   },
 };
+
+/** Why nothing can start in this emulator right now, or null if it looks ready. */
+export function emuBlocked(id: EmuId): string | null {
+  if (!existsSync(EMUS[id].exe)) return `${EMUS[id].name} isn't installed`;
+  if (id === "ryujinx" && !existsSync(join(process.env.APPDATA ?? "", "Ryujinx", "system", "prod.keys"))) return "Ryujinx needs keys from your own Switch";
+  if (id === "cemu" && !existsSync([CEMU_HOME, "portable", "keys.txt"].join("\\"))) return "Cemu needs disc keys from your own games";
+  return null;
+}
 
 export type LaunchResult =
   | { ok: true; state: "running" | "unconfirmed" }
