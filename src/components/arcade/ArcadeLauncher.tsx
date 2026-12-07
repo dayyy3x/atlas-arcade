@@ -18,7 +18,7 @@ import PlayStationTab, { type PsTile } from "./PlayStationTab";
 import XboxNxeTab, { type XboxGame } from "./XboxNxeTab";
 import SwitchTab, { type SwitchGame } from "./SwitchTab";
 import Ps3XmbTab, { type Ps3Game } from "./Ps3XmbTab";
-import StoreTab from "./StoreTab";
+import StoreTab, { type StoreTabApi } from "./StoreTab";
 import StoreDetail, { type StoreApi } from "./StoreDetail";
 import TrophyView, { type TrophyApi } from "./TrophyView";
 import type { StoreRow, StoreItem } from "@/lib/arcadeStore";
@@ -140,6 +140,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const trophyApi = useRef<TrophyApi | null>(null);
   const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
   const storeApi = useRef<StoreApi | null>(null);
+  const storeTabApi = useRef<StoreTabApi | null>(null);
   const homeApi = useRef<HomeApi | null>(null);
   const railGamesRef = useRef<AnyGame[]>([]);
   const recentRef = useRef<AnyGame[]>([]);
@@ -471,16 +472,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   }, [bootEmu]);
 
   // Unified store feed (Steam + PlayStation + Xbox). Auto-updates server-side;
-  // stRail is which rail is focused, col (reused) is the card within it.
   const [store, setStore] = useState<StoreRow[]>([]);
   const [storeFresh, setStoreFresh] = useState<Live | null>(null);
-  const storeRef = useRef<StoreRow[]>([]);
-  const [stRail, setStRail] = useState(0);
-  const stRailRef = useRef(0);
   const [storeDetail, setStoreDetail] = useState<StoreItem | null>(null);
   const storeDetailRef = useRef<StoreItem | null>(null);
-  useEffect(() => { storeRef.current = store; }, [store]);
-  useEffect(() => { stRailRef.current = stRail; }, [stRail]);
   useEffect(() => { storeDetailRef.current = storeDetail; }, [storeDetail]);
   const openStoreDetail = useCallback((it: StoreItem) => { playSfx("select", "arcade"); setStoreDetail(it); }, []);
   const loadStore = useCallback(() => {
@@ -982,7 +977,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     else if (!boot) endIntro();
     const n = (i + TABS.length) % TABS.length;
     tabRef.current = n; setTab(n); railRef.current = n; setRail(n);
-    colRef.current = 0; setCol(0); stRailRef.current = 0; setStRail(0); duck(); rumble(0.12, 0.25, 50);
+    colRef.current = 0; setCol(0); duck(); rumble(0.12, 0.25, 50);
     // Pop from the bank of the tab you land on, so the console you're entering is
     // the one you hear — but NOT when that tab boots, or the pop steps on the
     // console's own power-on sound, and NOT when the caller already spoke.
@@ -1016,6 +1011,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       playSfx(to ? "achievement" : "up", "xbox"); rumble(0.1, 0.2, 40);
       return;
     }
+    if (k === "store" && rowRef.current === 1) { storeTabApi.current?.section(dir); playSfx("tab", "arcade"); return; }
     setTabClamped(tabRef.current + dir);
   }, [setTabClamped, rumble, endIntro, psnApps.length]);
 
@@ -1166,19 +1162,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       return;
     }
 
-    // STORE: a 2D grid — up/down between rails, left/right along a rail.
+    // STORE: it knows its own layout; we only hear when to step out to the sidebar.
     if (TABS[tabRef.current].key === "store") {
-      const rows = storeRef.current;
-      if (!rows.length) { if (dx < 0) { rowRef.current = 0; setRow(0); } return; }
-      if (dy !== 0) {
-        const nr = Math.max(0, Math.min(rows.length - 1, stRailRef.current + (dy > 0 ? 1 : -1)));
-        if (nr !== stRailRef.current) { stRailRef.current = nr; setStRail(nr); colRef.current = 0; setCol(0); playSfx(dy > 0 ? "down" : "up", "arcade"); rumble(0.1, 0.2, 40); }
-        return;
-      }
-      const items = rows[stRailRef.current]?.items ?? [];
-      const n = Math.max(0, Math.min(items.length - 1, colRef.current + dx));
-      if (n !== colRef.current) { colRef.current = n; setCol(n); playSfx("nav", "arcade"); rumble(0.1, 0.2, 40); }
-      else if (dx < 0) { rowRef.current = 0; setRow(0); playSfx("back", "arcade"); rumble(0.1, 0.2, 40); }
+      const stayed = storeTabApi.current?.move(dx, dy) ?? dx >= 0;
+      if (!stayed) { rowRef.current = 0; setRow(0); }
+      playSfx(stayed ? "nav" : "back", "arcade"); rumble(0.1, 0.2, 40);
       return;
     }
 
@@ -1286,7 +1274,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // Store ids carry their platform, so "installed" is a lookup in the real libraries.
   const steamOwned = (id: string) => libAll.find((g) => `steam:${g.appid}` === id);
   const xboxOwned = (id: string) => xbGamesAll.find((g) => g.installed && `xbox:${g.id}` === id);
-  const storeInstalled = (id: string) => !!(steamOwned(id) || xboxOwned(id));
+  const storeInstalled = useCallback((id: string) => libAll.some((g) => `steam:${g.appid}` === id) || xbGamesAll.some((g) => g.installed && `xbox:${g.id}` === id), [libAll, xbGamesAll]);
   const playStoreItem = (id: string) => {
     const s = steamOwned(id), x = xboxOwned(id);
     storeDetailRef.current = null; setStoreDetail(null);
@@ -1340,12 +1328,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       return;
     }
 
-    if (TABS[tabRef.current].key === "store") {
-      const it = storeRef.current[stRailRef.current]?.items[colRef.current];
-      if (it) { playSfx("select", "arcade"); setStoreDetail(it); }
-      else playSfx("blocked");
-      return;
-    }
+    if (TABS[tabRef.current].key === "store") { storeTabApi.current?.select(); return; }
 
     if (TABS[tabRef.current].key === "switch") {
       if (!swGamesRef.current[colRef.current]) { playSfx("blocked"); return; }
@@ -1397,6 +1380,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     // On a console tab, Ⓑ climbs out of the lower row before it leaves the arcade.
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
+    if (TABS[tabRef.current].key === "store" && storeTabApi.current?.back()) return;
     goHome();
   }, [goHome, bankFor, endIntro, showPrompt, openHealth, openTrophies, openAll, toggleCc]);
 
@@ -1717,10 +1701,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
             else bootPs3(i);
           }} />
       ) : active.key === "store" ? (
-        <StoreTab rows={store} clock={clock} fresh={storeFresh}
-          focus={{ on: row === 1, rail: stRail, col }} isInstalled={storeInstalled}
-          onOpen={openStoreDetail}
-          onFocus={(rail: number, c: number) => { stRailRef.current = rail; setStRail(rail); colRef.current = c; setCol(c); setRow(1); }} />
+        <StoreTab apiRef={storeTabApi} rows={store} clock={clock} fresh={storeFresh} focused={row === 1}
+          paused={!!storeDetail || allOpen || health || cc || !!prompt || !!launching || away} isInstalled={storeInstalled} onOpen={openStoreDetail} />
       ) : active.key === "main" ? (
         <HomeTab apiRef={homeApi} rail={homeRail} recent={recent} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
