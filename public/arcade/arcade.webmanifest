@@ -1,0 +1,30 @@
+{
+  "id": "/arcade",
+  "name": "ATLAS Arcade",
+  "short_name": "Arcade",
+  "description": "One couch-friendly launcher for the games on your Windows PC",
+  "start_url": "/arcade",
+  "scope": "/arcade",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "background_color": "#06070e",
+  "theme_color": "#06070e",
+  "categories": [
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "/arcade/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/arcade/brand/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

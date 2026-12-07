@@ -1,3 +1,5 @@
+<img src="public/arcade/brand/icon-192.png" alt="" width="96">
+
 # ATLAS ARCADE
 
 A full-screen launcher for the games on your Windows PC. Use it from the couch with a controller, or with a keyboard, mouse or touch.
@@ -23,7 +25,7 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Set your own folders in `.env.local`, then open http://localhost:3010.
+Set your own folders in `.env.local`, then open http://localhost:3010. To use it like an app, choose **Install** in Edge or Chrome's address bar.
 
 ## What isn't included
 

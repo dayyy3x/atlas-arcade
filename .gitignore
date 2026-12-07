@@ -13,3 +13,5 @@ data/
 # Media is never committed. See README.
 public/arcade/*
 !public/arcade/logos/
+!public/arcade/brand/
+!public/arcade/arcade.webmanifest

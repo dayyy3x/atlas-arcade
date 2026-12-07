@@ -59,3 +59,7 @@ SOFTWARE.
 ## Switch section
 
 The scrolling tile rail follows Adam Argyle's public CodePen, https://codepen.io/argyleink/pen/ByNyvox
+
+## Sidebar mark
+
+The animated squares are adapted from a loader by JkHuger on https://uiverse.io, where elements are shared under the MIT License.
