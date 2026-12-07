@@ -280,7 +280,7 @@ export default function SwitchTab({
       </div>
 
       <style jsx>{`
-        .ns { --ns-inset: 11vmin; --ns-bg: #ebebeb; --ns-text: #2d2d2d; --ns-sub: #6a6a6a; --ns-surface: #fff; --ns-border: #dcdcdc; --ns-tile: #dcdcdc; --ns-title: #2b7fd4; --ns-avatar-border: #d6d6d6; position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ns-bg); color: var(--ns-text); font-family: var(--mfont-body, system-ui, sans-serif); transition: background 240ms ease, color 240ms ease; }
+        .ns { --ns-inset: max(var(--rail) + 1vmin, 3.4vmin); --ns-bg: #ebebeb; --ns-text: #2d2d2d; --ns-sub: #6a6a6a; --ns-surface: #fff; --ns-border: #dcdcdc; --ns-tile: #dcdcdc; --ns-title: #2b7fd4; --ns-avatar-border: #d6d6d6; position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ns-bg); color: var(--ns-text); font-family: var(--mfont-body, system-ui, sans-serif); transition: background 240ms ease, color 240ms ease; }
         .ns.dark { --ns-bg: #232323; --ns-text: #ededed; --ns-sub: #b9b9b9; --ns-surface: #333333; --ns-border: #454545; --ns-tile: #333333; --ns-title: #59c2f0; --ns-avatar-border: #4a4a4a; }
 
         .ns-top { display: flex; align-items: center; justify-content: space-between; padding: 2.4vmin 3.4vmin 0 var(--ns-inset); }

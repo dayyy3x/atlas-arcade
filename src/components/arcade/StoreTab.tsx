@@ -303,10 +303,10 @@ export default function StoreTab({
     return () => { apiRef.current = null; };
   });
 
-  const page = { color: "#f4f5f7", gap: "1.8vmin", padding: "2.6vmin 2.8vmin 2.6vmin 1.6vmin", background: "#08090d" } as const;
+  const page = { left: "max(var(--rail), 1vmin)", color: "#f4f5f7", gap: "1.8vmin", padding: "2.6vmin 2.8vmin 2.6vmin 1.6vmin", background: "#08090d" } as const;
   if (!rows.length) {
     return (
-      <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 grid place-items-center" style={{ ...page, fontSize: "1.9vmin", color: T2 }}>
+      <div className="absolute bottom-0 right-0 top-0 z-10 grid place-items-center" style={{ ...page, fontSize: "1.9vmin", color: T2 }}>
         {fresh ? "The stores didn't answer. Arcade will keep trying." : "Loading the stores…"}
       </div>
     );
@@ -315,7 +315,7 @@ export default function StoreTab({
   const head = (title: string) => <span style={{ ...DISPLAY, fontSize: "2.9vmin", fontWeight: 600 }}>{title}</span>;
   const clamp: CSSProperties = { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" };
   return (
-    <div ref={shell} data-native-scroll className="st absolute bottom-0 left-[10vmin] right-0 top-0 z-10 flex flex-col" style={page} onPointerMove={touch} onKeyDown={touch}>
+    <div ref={shell} data-native-scroll className="st absolute bottom-0 right-0 top-0 z-10 flex flex-col" style={page} onPointerMove={touch} onKeyDown={touch}>
       <StoreStyles />
       <TellStyles />
 

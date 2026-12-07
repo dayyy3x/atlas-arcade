@@ -133,7 +133,7 @@ export default function XboxNxeTab({
       </div>
 
       {/* ── lowercase nav, NXE's signature ── */}
-      <div className="absolute flex" style={{ top: "3.4vmin", left: "13vmin", gap: "4.4vmin", fontSize: "2.6vmin", fontWeight: 300, textTransform: "lowercase" }}>
+      <div className="absolute flex" style={{ top: "3.4vmin", left: "calc(var(--rail) + 3vmin)", gap: "4.4vmin", fontSize: "2.6vmin", fontWeight: 300, textTransform: "lowercase" }}>
         {([["games", false], ["achievements", true]] as const).map(([label, isDeep]) => (
           // Clickable with the mouse (the games/achievements
           // labels were dead text — only the bumpers switched views). Hover ticks,
@@ -155,7 +155,7 @@ export default function XboxNxeTab({
       {/* ── the grid. Keyed on the view so switching games ↔ achievements
              replays WinX360's dashboard entrance instead of hard-cutting. ── */}
       <div key={deep ? "ach" : "games"} className="nxe-enter absolute"
-        style={{ top: "9.5vmin", left: "11vmin", right: "3vmin", bottom: "9vmin" }}>
+        style={{ top: "9.5vmin", left: "max(var(--rail) + 1vmin, 3vmin)", right: "3vmin", bottom: "9vmin" }}>
         <div className="grid h-full"
           onMouseEnter={() => setMouseIn(true)}
           onMouseLeave={() => { setMouseIn(false); setHoverIdx(-1); }}
@@ -241,7 +241,7 @@ export default function XboxNxeTab({
       </div>
 
       {/* ── footer: the focused item's line, plus the A prompt ── */}
-      <div className="absolute flex items-end justify-between" style={{ left: "13vmin", right: "4.5vmin", bottom: "3.4vmin" }}>
+      <div className="absolute flex items-end justify-between" style={{ left: "calc(var(--rail) + 3vmin)", right: "4.5vmin", bottom: "3.4vmin" }}>
         <div style={{ maxWidth: "60vmin" }}>
           {sel ? (
             <>
