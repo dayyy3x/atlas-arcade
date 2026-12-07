@@ -299,10 +299,10 @@ export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, o
         {/* greeting + search */}
         <div className="flex flex-none items-center gap-[1.4vmin]">
           <div className="text-[1.9vmin] font-semibold">Good Evening, <span style={{ color: T2 }}>{profile?.persona ?? "player"}</span></div>
-          <div className="ax-glass ml-auto flex items-center rounded-full" style={{ gap: "1vmin", padding: "0.85vmin 1.5vmin", width: "26vmin" }}>
-            <span style={{ color: T3 }}><Ico d={I_SEARCH} s={1.5} /></span>
-            <span className="text-[1.3vmin]" style={{ color: T3 }}>Search {lib.length} games</span>
-          </div>
+          <button type="button" onClick={onSeeMore} title="Search (press /)" className="ax-glass ax-i ml-auto flex items-center rounded-full" style={{ gap: "1vmin", padding: "0.85vmin 1.5vmin", width: "26vmin", cursor: "pointer" }}>
+            <span style={{ color: T2 }}><Ico d={I_SEARCH} s={1.5} /></span>
+            <span className="text-[1.3vmin]" style={{ color: T2 }}>Search all games</span>
+          </button>
           <div className="ax-glass grid h-[3.4vmin] w-[3.4vmin] flex-none place-items-center rounded-full" style={{ color: T2 }}>
             <Ico d={I_CART} s={1.6} />
           </div>
@@ -586,62 +586,6 @@ export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, o
             ))}
           </div>
         </Panel>
-      </div>
-    </div>
-  );
-}
-
-// Full-library overlay — "See More" on the home rail opens EVERY installed game
-// as a grid (clicking Library should show all my games). Mouse:
-// click a cover to launch, the ‹ button or Esc to close. Controller nav is wired
-// from ArcadeLauncher via focus/onFocus (grid) + onClose (back).
-export function HomeLibrary({ open, games, focus, onLaunch, onFocus, onClose }: {
-  open: boolean;
-  games: Game[];
-  focus: number;
-  onLaunch: (g: Game) => void;
-  onFocus: (i: number) => void;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-  if (!open) return null;
-  const COLS = 6;
-  const totalGb = games.reduce((s, g) => s + g.sizeGb, 0);
-  return (
-    <div className="fixed inset-0 z-40" style={{ background: "radial-gradient(95% 120% at 50% -5%, #16181f 0%, #0a0b10 55%, #05060a 100%)", color: T1, animation: "axFade .22s ease" }}>
-      <style jsx global>{`
-        .hl-card { transition: transform .18s cubic-bezier(.2,.7,.3,1), box-shadow .2s ease, border-color .2s ease; }
-        .hl-card:hover { transform: translateY(-0.5vmin); box-shadow: 0 1.4vmin 3.4vmin rgba(0,0,0,.6); border-color: rgba(255,255,255,.42) !important; }
-      `}</style>
-      <div className="absolute inset-0 flex flex-col" style={{ padding: "3.2vmin 5vmin 2.4vmin" }}>
-        <div className="flex flex-none items-center" style={{ gap: "1.4vmin", marginBottom: "2vmin" }}>
-          <button type="button" onClick={onClose} className="ax-i grid place-items-center rounded-full" style={{ width: "3.6vmin", height: "3.6vmin", background: PANEL, border: `1px solid ${LINE}`, color: T1, fontSize: "2vmin", lineHeight: 1 }}>‹</button>
-          <div className="font-bold" style={{ fontSize: "2.6vmin", lineHeight: 1 }}>Library</div>
-          <div style={{ fontSize: "1.35vmin", color: T3 }}>{games.length} games · {totalGb.toLocaleString()} GB</div>
-          <div className="ml-auto" style={{ fontSize: "1.1vmin", color: T3 }}>Esc / back to close</div>
-        </div>
-        <div className="ax-scroll" style={{ overflowY: "auto", flex: "1 1 0%", paddingRight: "0.6vmin" }}>
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, 1fr)`, gap: "1.6vmin", paddingBottom: "2vmin" }}>
-            {games.map((g, i) => {
-              const foc = i === focus;
-              return (
-                <div key={g.appid} onClick={() => onLaunch(g)} onMouseEnter={() => onFocus(i)}
-                  className={`hl-card relative cursor-pointer overflow-hidden rounded-[1.2vmin] ${foc ? "ax-foc" : ""}`}
-                  style={{ aspectRatio: "3 / 4", ...img(g.portrait, g.name), border: `1px solid ${foc ? "rgba(255,255,255,0.5)" : LINE}` }}>
-                  <div className="absolute inset-x-0 bottom-0" style={{ padding: "0.9vmin 1vmin", background: "linear-gradient(to top, rgba(0,0,0,0.94), transparent)" }}>
-                    <div className="truncate font-semibold" style={{ fontSize: "1.12vmin", lineHeight: 1.2 }}>{g.name}</div>
-                    <div className="truncate" style={{ fontSize: "0.92vmin", color: T3, marginTop: "0.2vmin" }}>{g.sizeGb} GB · {ago(g.lastPlayed)}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </div>
     </div>
   );
