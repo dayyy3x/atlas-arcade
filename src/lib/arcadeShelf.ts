@@ -4,6 +4,7 @@
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { StoreItem } from "@/lib/arcadeStore";
 
 const FILE = process.env.ARCADE_DATA_FILE || join(process.cwd(), ".arcade-library.json");
 const HISTORY_MAX = 200;
@@ -16,6 +17,8 @@ export interface Shelf {
   names: Record<string, string>;
   /** Newest first. */
   history: Played[];
+  /** Newest first. Arcade's own list; it never touches the stores' wishlists. */
+  wishlist: StoreItem[];
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -32,6 +35,7 @@ export function readShelf(): Shelf {
     hidden: strings(j.hidden),
     names: Object.fromEntries(Object.entries(j.names ?? {}).filter(([, v]) => typeof v === "string")),
     history: Array.isArray(j.history) ? j.history : [],
+    wishlist: Array.isArray(j.wishlist) ? j.wishlist : [],
   };
 }
 

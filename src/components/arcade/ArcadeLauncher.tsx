@@ -33,7 +33,7 @@ import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string };
-const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], names: {}, history: [] };
+const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], names: {}, history: [], wishlist: [] };
 /** A console's list the way the player wants it: hidden games gone, changed names applied. */
 function dress<T extends { name: string }>(list: T[], key: (g: T) => string, shelf: Shelf): T[] {
   return list.filter((g) => !shelf.hidden.includes(key(g))).map((g) => { const name = shelf.names[key(g)]; return name ? { ...g, name } : g; });
@@ -178,6 +178,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       .then((d) => { if (!d?.ok) throw new Error(d?.error); setShelf(d); })
       .catch((e) => showPrompt({ kind: "fail", title: "That wasn't saved", msg: e?.message || "Arcade's server didn't answer." }));
   }, [showPrompt]);
+  const wish = useCallback((item: StoreItem, on: boolean) => { playSfx(on ? "select" : "back", "arcade"); changeShelf({ op: "wish", item, on }); }, [changeShelf]);
   // Every game from every console, with search.
   const [allOpen, setAllOpen] = useState(false);
   const allRef = useRef(false);
@@ -1707,7 +1708,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           }} />
       ) : active.key === "store" ? (
         <StoreTab apiRef={storeTabApi} rows={store} clock={clock} fresh={storeFresh} focused={row === 1}
-          paused={!!storeDetail || allOpen || health || cc || !!prompt || !!launching || away} isInstalled={storeInstalled} onOpen={openStoreDetail} />
+          paused={!!storeDetail || allOpen || health || cc || !!prompt || !!launching || away} isInstalled={storeInstalled} onOpen={openStoreDetail}
+          wishlist={shelf.wishlist} onWish={wish} />
       ) : active.key === "main" ? (
         <HomeTab apiRef={homeApi} rail={homeRail} recent={recent} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
@@ -1759,6 +1761,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       )}
 
       {storeDetail && <StoreDetail key={storeDetail.id} item={storeDetail} installed={storeInstalled(storeDetail.id)} apiRef={storeApi}
+        wished={shelf.wishlist.some((w) => w.id === storeDetail.id)} onWish={(on) => wish(storeDetail, on)}
         onPlay={() => playStoreItem(storeDetail.id)} onClose={() => setStoreDetail(null)} />}
 
       {trophies && <TrophyView apiRef={trophyApi} onClose={() => openTrophies(false)} />}

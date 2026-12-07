@@ -29,7 +29,9 @@ function loadHls(): Promise<unknown> {
 /** The launcher owns the pad and keyboard and drives this screen through these. */
 export interface StoreApi { move: (d: 1 | -1) => void; select: () => void; /** true = something on top was closed, stay here. */ back: () => boolean }
 
-export default function StoreDetail({ item, installed, apiRef, onPlay, onClose }: {
+export default function StoreDetail({ item, installed, wished, apiRef, onPlay, onWish, onClose }: {
+  wished: boolean;
+  onWish: (on: boolean) => void;
   item: StoreItem;
   installed: boolean;
   apiRef: RefObject<StoreApi | null>;
@@ -115,6 +117,7 @@ export default function StoreDetail({ item, installed, apiRef, onPlay, onClose }
   const actions = [
     ...(installed ? [{ id: "play", label: "▶ Play", run: onPlay }] : []),
     { id: "store", label: `View in ${v.platform === "xbox" ? "Microsoft" : PLAT[v.platform]} Store ↗`, run: () => { window.open(v.url, "_blank", "noopener"); } },
+    { id: "wish", label: wished ? "✓ On your wishlist" : "Add to wishlist", run: () => onWish(!wished) },
     ...(v.trailer ? [{ id: "trailer", label: "▶ Trailer", run: startTrailer }] : []),
   ];
   const at = Math.min(focus, actions.length - 1);
