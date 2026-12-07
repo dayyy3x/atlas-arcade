@@ -8,8 +8,9 @@
 // interpolate unvalidated input into a shell/protocol string.
 
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { recordLaunch } from "@/lib/arcadeShelf";
 import { libraryRoots, steamRoot } from "@/lib/steamLocal";
 
 export const dynamic = "force-dynamic";
@@ -35,9 +36,16 @@ export async function POST(req: Request) {
 
   const root = steamRoot();
   if (!root) return Response.json({ ok: false, error: "Steam isn't installed on this PC" }, { status: 404 });
-  if (!libraryRoots(root).some((r) => existsSync(join(r, "steamapps", `appmanifest_${appid}.acf`)))) {
+  const manifest = libraryRoots(root).map((r) => join(r, "steamapps", `appmanifest_${appid}.acf`)).find((p) => existsSync(p));
+  if (!manifest) {
     return Response.json({ ok: false, error: "That game isn't installed in Steam" }, { status: 404 });
   }
+
+  const note = (ok: boolean, error: string | null) => {
+    let name = `Steam game ${appid}`;
+    try { name = readFileSync(manifest, "utf8").match(/"name"\s+"([^"]*)"/i)?.[1] || name; } catch { /* keep the fallback */ }
+    recordLaunch({ key: `steam:${appid}`, name, platform: "Steam", ok, error });
+  };
 
   const url = `steam://rungameid/${appid}`;
   const launched = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
@@ -50,10 +58,11 @@ export async function POST(req: Request) {
 
   if (!launched.ok) {
     console.error(`[arcade/launch] ${url} failed:`, launched.error);
-    return Response.json({ ok: false, appid, url, error: launched.error }, { status: 500 });
+    note(false, "Steam didn't accept the launch");
+    return Response.json({ ok: false, appid, error: "Steam didn't accept the launch" }, { status: 500 });
   }
   for (const end = Date.now() + 40_000; Date.now() < end;) {
-    if (await steamSaysRunning(appid)) return Response.json({ ok: true, state: "running", appid });
+    if (await steamSaysRunning(appid)) { note(true, null); return Response.json({ ok: true, state: "running", appid }); }
     await new Promise((r) => setTimeout(r, 1000));
   }
   // Not a failure: Steam may be updating the game or asking a question.

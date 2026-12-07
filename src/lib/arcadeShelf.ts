@@ -6,10 +6,15 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FILE = process.env.ARCADE_DATA_FILE || join(process.cwd(), ".arcade-library.json");
+const HISTORY_MAX = 200;
+
+export interface Played { key: string; name: string; platform: string; ok: boolean; error: string | null; at: number }
 
 export interface Shelf {
   favorites: string[];
   hidden: string[];
+  /** Newest first. */
+  history: Played[];
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -24,6 +29,7 @@ export function readShelf(): Shelf {
   return {
     favorites: strings(j.favorites),
     hidden: strings(j.hidden),
+    history: Array.isArray(j.history) ? j.history : [],
   };
 }
 
@@ -38,4 +44,10 @@ export function editShelf(change: (s: Shelf) => void): Shelf {
   const s = readShelf();
   change(s); write(s);
   return s;
+}
+
+/** Remember a launch. Never throws: a history problem must not affect the game. */
+export function recordLaunch(p: Omit<Played, "at">) {
+  try { editShelf((s) => { s.history = [{ ...p, at: Math.floor(Date.now() / 1000) }, ...s.history].slice(0, HISTORY_MAX); }); }
+  catch (e) { console.error("[arcade/shelf] couldn't save history:", (e as Error).message); }
 }

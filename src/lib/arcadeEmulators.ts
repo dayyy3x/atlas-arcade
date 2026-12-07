@@ -11,6 +11,7 @@
 import { execFile, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { recordLaunch } from "@/lib/arcadeShelf";
 
 export type EmuId = "ryujinx" | "cemu" | "duckstation" | "pcsx2" | "rpcs3";
 
@@ -308,9 +309,18 @@ export async function launchEmu(id: EmuId, args: string[], game: string, replace
   }
 }
 
+const PLATFORM: Record<EmuId, [prefix: string, label: string]> = {
+  ryujinx: ["switch", "Switch"], cemu: ["switch", "Wii U"], duckstation: ["ps1", "PS1"], pcsx2: ["ps2", "PS2"], rpcs3: ["ps3", "PS3"],
+};
+
 /** Shared POST tail for the emulator routes. */
 export async function launchResponse(id: EmuId, args: string[], game: { id: string; name: string }, replace: boolean): Promise<Response> {
   const r = await launchEmu(id, args, game.name, replace);
+  // Only what we know: it ran, or it failed. "Already open" and "not sure yet" are neither.
+  if (r.ok ? r.state === "running" : r.code === "failed") {
+    const [prefix, platform] = PLATFORM[id];
+    recordLaunch({ key: `${prefix}:${game.id}`, name: game.name, platform, ok: r.ok, error: r.ok ? null : r.error });
+  }
   const status = r.ok ? 200 : r.code === "failed" ? 502 : 409;
   return Response.json({ ...r, id: game.id, name: game.name, emu: EMUS[id].name }, { status });
 }

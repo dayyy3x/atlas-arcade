@@ -162,7 +162,7 @@ function SectionHead({ title, action, right, onAction }: { title: string; action
   );
 }
 
-export default function HomeTab({ apiRef, rail, lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
+export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; recent: AnyGame[]; lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
   // Real Steam account + real Steam news for the installed games.
   const [news, setNews] = useState<NewsItem[]>([]);
   const [newsFresh, setNewsFresh] = useState<Live | null>(null);
@@ -463,16 +463,17 @@ export default function HomeTab({ apiRef, rail, lib, friends, profile, friendsFr
           <SectionHead title="Recently Played" action="" />
           <Panel className="min-h-0 flex-1 overflow-hidden">
             <div className="flex flex-col" style={{ gap: "0.6vmin" }}>
-              {lib.slice(0, HOME_RECENT_N).map((g, i) => (
-                <div key={g.appid} className="ax-row flex items-center" style={{ gap: "1.1vmin", padding: "0.55vmin", borderRadius: "1vmin", background: i === 0 ? PANEL_HI : "transparent" }}>
-                  <div className="flex-none" style={{ width: "2.8vmin", height: "3.5vmin", borderRadius: "0.6vmin", ...img(g.portrait, g.name) }} />
+              {!recent.length && <div style={{ fontSize: "1.2vmin", color: T2 }}>Games you play will show here.</div>}
+              {recent.map((g, i) => (
+                <div key={g.key} className="ax-row flex items-center" style={{ gap: "1.1vmin", padding: "0.55vmin", borderRadius: "1vmin", background: i === 0 ? PANEL_HI : "transparent" }}>
+                  <div className="flex-none" style={{ width: "2.8vmin", height: "3.5vmin", borderRadius: "0.6vmin", ...img(g.art ?? "", g.name) }} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold" style={{ fontSize: "1.2vmin", lineHeight: 1.2 }}>{g.name}</div>
                     <div className="truncate" style={{ fontSize: "1vmin", color: T3, marginTop: "0.2vmin" }}>
-                      {ago(g.lastPlayed)} <span style={{ color: "#52525b" }}>·</span> {g.sizeGb} GB
+                      {ago(g.lastPlayed)} <span style={{ color: "#52525b" }}>·</span> {g.platform}
                     </div>
                   </div>
-                  <button type="button" onClick={() => onLaunch(g)} title={`Resume ${g.name}`}
+                  <button type="button" onClick={g.run} title={`Play ${g.name}`}
                     className={`${fx(2, COMMUNITY_N + i)} grid flex-none place-items-center`}
                     style={{ width: "2.6vmin", height: "2.6vmin", borderRadius: "999px", background: i === 0 ? "#fafafa" : PANEL_HI, border: `1px solid ${i === 0 ? "transparent" : LINE}`, color: i === 0 ? "#0b0b0d" : T1, fontSize: "1vmin", lineHeight: 1, paddingLeft: "0.12vmin" }}>▶</button>
                 </div>

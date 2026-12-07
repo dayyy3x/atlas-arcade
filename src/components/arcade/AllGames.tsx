@@ -20,6 +20,9 @@ export interface AnyGame {
   kind: "game" | "store";
   favorite: boolean;
   hidden: boolean;
+  /** Unix seconds, 0 = never. */
+  lastPlayed: number;
+  lastError: string | null;
   run: () => void;
 }
 
@@ -33,6 +36,7 @@ export interface AllGamesApi {
 
 const COLS = 6;
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ™®©]/g, "").toLowerCase();
+const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 type Filter = "all" | "favorites" | "ready" | "blocked" | "hidden";
 const FILTERS: { id: Filter; label: string; empty: string }[] = [
@@ -47,12 +51,14 @@ export default function AllGames({
   apiRef, games, onClose,
   onFavorite,
   onHide,
+  onClearHistory,
 }: {
   apiRef: RefObject<AllGamesApi | null>;
   games: AnyGame[];
   onClose: () => void;
   onFavorite: (g: AnyGame, on: boolean) => void;
   onHide: (g: AnyGame, on: boolean) => void;
+  onClearHistory: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<"bar" | "grid">("grid");
@@ -61,6 +67,7 @@ export default function AllGames({
   const [filter, setFilter] = useState<Filter>("all");
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState(0);
+  const [sureClear, setSureClear] = useState(false);
   const search = useRef<HTMLInputElement | null>(null);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -82,6 +89,7 @@ export default function AllGames({
 
   const tools = [
     ...FILTERS.map((f) => ({ id: f.id as string, label: f.label, on: filter === f.id, run: () => { setFilter(f.id); setAt(0); } })),
+    { id: "clear", label: sureClear ? "Press again to clear history" : "Clear play history", on: false, run: () => { if (sureClear) onClearHistory(); setSureClear(!sureClear); } },
     { id: "close", label: "Close", on: false, run: onClose },
   ];
   const choices = menuGame ? [
@@ -100,6 +108,7 @@ export default function AllGames({
           else if (dy < 0) search.current?.focus();
           else {
             setBar(Math.max(0, Math.min(tools.length - 1, bar + dx)));
+            setSureClear(false);
           }
           return;
         }
@@ -160,6 +169,7 @@ export default function AllGames({
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: "1.8vmin" }}>
           {shown.map((g, n) => {
             const on = zone === "grid" && n === i;
+            const line = g.lastError ? "Didn't start last time" : g.lastPlayed ? `Played ${day(g.lastPlayed)}` : null;
             return (
               <div key={g.key} ref={(el) => { cards.current[n] = el; }} className="relative"
                 onContextMenu={(e) => { e.preventDefault(); setAt(n); setZone("grid"); openMenu(g); }}
@@ -176,7 +186,7 @@ export default function AllGames({
                   <span className="block" style={{ padding: "1vmin 1.2vmin 1.2vmin" }}>
                     <span className="block truncate" style={{ fontSize: "1.6vmin", fontWeight: 600 }}>{g.name}</span>
                     <span className="block truncate" style={{ marginTop: "0.3vmin", fontSize: "1.35vmin", color: "#b4b4bd" }}>
-                      {[g.platform, g.blocked ? null : g.note].filter(Boolean).join(" · ")}
+                      {[g.platform, g.blocked ? null : line, g.blocked ? null : g.note].filter(Boolean).join(" · ")}
                     </span>
                     {g.blocked && <span className="block" style={{ marginTop: "0.3vmin", fontSize: "1.35vmin", color: "#fbbf24" }}>{g.blocked}</span>}
                   </span>
@@ -196,6 +206,7 @@ export default function AllGames({
             style={{ width: "54vmin", padding: "2.6vmin", borderRadius: "1.6vmin", background: "#1b1e27" }}>
             <div style={{ fontSize: "2.4vmin", fontWeight: 700 }}>{menuGame.name}</div>
             <div style={{ margin: "0.4vmin 0 1.8vmin", fontSize: "1.5vmin", color: "#b4b4bd" }}>{menuGame.platform}</div>
+            {menuGame.lastError && <div style={{ marginBottom: "1.6vmin", fontSize: "1.5vmin", color: "#fbbf24" }}>Last time: {menuGame.lastError}</div>}
             {choices.map((c, n) => (
               <button key={c.id} type="button" onClick={c.run} onMouseEnter={() => setMenuAt(n)} className="block w-full text-left"
                 style={{ padding: "1.2vmin 1.6vmin", borderRadius: "0.9vmin", fontSize: "1.8vmin", cursor: "pointer", background: n === menuAt ? "#fafafa" : "transparent", color: n === menuAt ? "#0a0a0b" : "#f4f4f5" }}>{c.label}</button>
