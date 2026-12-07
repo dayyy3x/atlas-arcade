@@ -1,0 +1,44 @@
+# ATLAS ARCADE
+
+A full-screen launcher for the games on your Windows PC. Use it from the couch with a controller, or with a keyboard, mouse or touch.
+
+It brings these together in one place:
+
+- **Steam and Xbox** games you have installed
+- **PS5** games through PS Remote Play
+- **Switch, Wii U, PS1, PS2 and PS3** games through emulators you install yourself
+- A combined **Store** view for Steam, PlayStation and Xbox
+
+This is an early project. It runs on Windows only and expects some setup.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+```powershell
+npm install
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+Set your own folders in `.env.local`, then open http://localhost:3010.
+
+## What isn't included
+
+- **Games, BIOS files, firmware and keys.** Use only ones you dumped from consoles and games you own.
+- **Console music, sounds, logos and box art.** They belong to their owners. Arcade works without them: missing sounds are silent and missing art uses a plain tile. Your own files can go in `public/arcade`, which Git ignores.
+- **PlayStation Network credentials.** PSN features stay off until you set `PSN_CLIENT_ID` and `PSN_CLIENT_BASIC`. They use an unofficial API that can change at any time.
+
+## Safety
+
+Arcade can start programs and put your PC to sleep, so it only answers requests from the same computer. Don't put it on the internet. Your PSN sign-in is stored in `.psn.json` on your PC, and Git ignores it.
+
+## How changes are made
+
+Each change gets its own branch, named `feature/...` or `fix/...`, and is merged into `main`. The branches are kept so each change can be read on its own.
+
+## Credits
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+ATLAS ARCADE is not affiliated with Sony, Microsoft, Nintendo, Valve or any emulator project. Their names and trademarks belong to them.

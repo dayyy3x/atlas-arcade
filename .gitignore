@@ -1,0 +1,15 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Personal: sign-ins, libraries and settings
+.env*
+!.env.example
+.psn*.json
+.arcade*.json
+data/
+
+# Media is never committed. See README.
+public/arcade/*
+!public/arcade/logos/

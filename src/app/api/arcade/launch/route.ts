@@ -1,0 +1,41 @@
+// ATLAS ARCADE — actually launch a game.
+// Hands the appid to Steam's own protocol handler (steam://rungameid/<appid>),
+// which is exactly what clicking Play in the Steam client does. Done server-side
+// so the launcher doesn't depend on the browser prompting for a protocol handler.
+//
+// SECURITY: appid is the only input and it is hard-validated as digits-only
+// before it ever reaches a command line. Anything else is rejected — never
+// interpolate unvalidated input into a shell/protocol string.
+
+import { execFile } from "node:child_process";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(req: Request) {
+  let appid = "";
+  try {
+    const body = await req.json();
+    appid = String(body?.appid ?? "").trim();
+  } catch {
+    return Response.json({ ok: false, error: "bad json body" }, { status: 400 });
+  }
+
+  if (!/^\d{1,10}$/.test(appid)) {
+    return Response.json({ ok: false, error: `invalid appid: ${appid.slice(0, 32)}` }, { status: 400 });
+  }
+
+  const url = `steam://rungameid/${appid}`;
+  const launched = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    // `cmd /c start "" <url>` hands the URI to the registered handler (Steam).
+    execFile("cmd", ["/c", "start", "", url], { timeout: 8000, windowsHide: true }, (err) => {
+      if (err) resolve({ ok: false, error: err.message });
+      else resolve({ ok: true });
+    });
+  });
+
+  if (!launched.ok) {
+    console.error(`[arcade/launch] ${url} failed:`, launched.error);
+    return Response.json({ ok: false, appid, url, error: launched.error }, { status: 500 });
+  }
+  return Response.json({ ok: true, appid, url });
+}
