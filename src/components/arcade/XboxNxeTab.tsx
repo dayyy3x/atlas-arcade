@@ -40,13 +40,12 @@ const AREAS = ["c1r1", "center", "c4r1", "c1r2", "c4r2", "c1r3", "c2r3", "c3r3",
 const hours = (m: number | null) => (m == null ? null : m < 60 ? `${m} min` : `${Math.round(m / 60)} hrs`);
 
 export default function XboxNxeTab({
-  games, col, focused, busy, err, cacheErr, onFocus, onSelect, deep, ach, onAch, onSetDeep, me, clock,
+  games, col, focused, busy, cacheErr, onFocus, onSelect, deep, ach, onAch, onSetDeep, me, clock,
 }: {
   games: XboxGame[];
   col: number;
   focused: boolean;
   busy: boolean;
-  err: string | null;
   cacheErr: string | null;
   onFocus: (i: number) => void;
   onSelect: (i: number) => void;
@@ -252,7 +251,6 @@ export default function XboxNxeTab({
                   sel.achievements && `${sel.achievements.score} of ${sel.achievements.scoreTotal} G`,
                   sel.installed ? "installed" : "not installed here"].filter(Boolean).join("  ·  ")}
               </div>
-              {err && <div style={{ fontSize: "1.3vmin", color: "#ff9b9b", marginTop: "0.5vmin" }}>launch failed — {err}</div>}
             </>
           ) : (
             <div style={{ fontSize: "1.6vmin", opacity: 0.7 }}>{cacheErr ?? "No Xbox titles in the app's cache yet."}</div>
