@@ -12,6 +12,7 @@ import { BlurFade } from "@/components/magicui/blur-fade";
 import AllGames, { type AllGamesApi, type AnyGame } from "./AllGames";
 import HomeTab, { COMMUNITY_N, HOME_RECENT_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
 import BrandMark from "./BrandMark";
+import RailButton, { RAIL_ICONS, RailStyles } from "./RailButton";
 import ProfileView, { type FullProfile } from "./ProfileView";
 import PlayStationTab, { type PsTile } from "./PlayStationTab";
 import XboxNxeTab, { type XboxGame } from "./XboxNxeTab";
@@ -31,7 +32,7 @@ import PsLibrary, { type LibGame } from "./PsLibrary";
 import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
-type Tab = { key: string; name: string; logo: string | null; color: string; glyph?: string };
+type Tab = { key: string; name: string; logo: string | null; color: string };
 const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], names: {}, history: [] };
 /** A console's list the way the player wants it: hidden games gone, changed names applied. */
 function dress<T extends { name: string }>(list: T[], key: (g: T) => string, shelf: Shelf): T[] {
@@ -42,11 +43,11 @@ type Prompt = { kind: "fail" | "ask" | "note"; title: string; msg: string; yes?:
 type Blockable = { /** Why it can't start right now, if it can't. */ blocked?: string | null };
 type RomGame = Blockable & { id: string; name: string; art: string | null; system: "PS1" | "PS3" };
 const TABS: Tab[] = [
-  { key: "main", name: "Home", logo: null, color: "#3aa0ff", glyph: "🏠" },
-  { key: "playstation", name: "PlayStation", logo: "/arcade/logos/playstation.svg", color: "#3a9bff" },
+  { key: "main", name: "Home", logo: null, color: "#3aa0ff" },
+  { key: "playstation", name: "PlayStation", logo: "/arcade/logos/playstation.svg", color: "#5b8cff" },
   { key: "xbox", name: "Xbox", logo: "/arcade/logos/xbox.svg", color: "#66e04a" },
   { key: "switch", name: "Switch", logo: "/arcade/logos/nintendo.svg", color: "#ff3141" },
-  { key: "store", name: "Store", logo: null, color: "#f5c542", glyph: "🛒" },
+  { key: "store", name: "Store", logo: null, color: "#f5c542" },
   { key: "ps3", name: "PlayStation 3", logo: "/arcade/logos/ps3.svg", color: "#2f7be8" },
 ];
 /** Bed level per tab — the console beds sit a touch over the arcade loop's 0.15. */
@@ -202,7 +203,6 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // rail only moves this, and Ⓐ (or right) is what actually enters that tab. A
   // console shouldn't boot just because you scrolled past it.
   const [rail, setRail] = useState(0);
-  const [hovTab, setHovTab] = useState(-1);
   const railRef = useRef(0);
   useEffect(() => { railRef.current = rail; }, [rail]);
   useEffect(() => { tabRef.current = tab; }, [tab]);
@@ -1596,6 +1596,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       {/* ── SIDEBAR ── */}
       <div data-arcade-chrome className="absolute bottom-0 left-0 top-0 z-20 flex w-[10vmin] flex-col items-center" style={{ paddingTop: "3.4vmin", paddingBottom: "3.2vmin" }}>
         {/* brand mark — pinned top */}
+        <RailStyles />
         <BrandMark size={3.4} />
 
         {/* section icons — vertically centred in the rail */}
@@ -1604,40 +1605,26 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           // `on` is where you ARE, `foc` is where the highlight is sitting — they
           // come apart while you scroll the rail without committing.
           const on = i === tab, foc = row === 0 && i === rail;
-          const hov = hovTab === i, lit = foc || hov;
           return (
-            <button key={t.key} type="button" onClick={() => setTabClamped(i)} title={t.name}
-              onMouseEnter={() => setHovTab(i)} onMouseLeave={() => setHovTab((h) => (h === i ? -1 : h))}
-              className="relative grid flex-none place-items-center transition-all duration-150"
-              style={{
-                width: "5vmin", height: "5vmin", borderRadius: "1.6vmin", cursor: "pointer",
-                background: on ? "rgba(255,255,255,0.15)" : hov ? "rgba(255,255,255,0.09)" : "rgba(255,255,255,0.05)",
-                border: `1px solid ${lit ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.08)"}`,
-                boxShadow: lit ? "0 0 1.8vmin rgba(255,255,255,0.2)" : "none",
-                transform: lit ? "scale(1.07)" : "none",
-              }}>
+            <RailButton key={t.key} label={t.name} glow={t.key === "ps3" ? "#ffffff" : t.color} on={on} focus={foc} onClick={() => setTabClamped(i)}>
               {t.logo ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={t.logo} alt="" className="object-contain" style={{ width: t.key === "ps3" ? "3.4vmin" : "2.4vmin", height: "2.4vmin", filter: "grayscale(1) brightness(1.8)", opacity: on || hov ? 1 : 0.55 }} />
-              ) : (
-                <span style={{ fontSize: "2vmin", lineHeight: 1, filter: "grayscale(1)", opacity: on || hov ? 1 : 0.55 }}>{t.glyph}</span>
-              )}
-            </button>
+                <img src={t.logo} alt="" className="object-contain" style={{ width: t.key === "ps3" ? "3.4vmin" : "2.5vmin", height: "2.5vmin", filter: "grayscale(1) brightness(1.8)" }} />
+              ) : <svg viewBox="0 0 24 24" width="54%" height="54%" aria-hidden="true">{RAIL_ICONS[t.key]}</svg>}
+            </RailButton>
           );
         })}
         </div>
-        {([["music", "music", "Music"], ["sfx", "sound", "Sounds"]] as const).map(([k, icon, label]) => (
-          <button key={k} type="button" onClick={() => toggleAudio(k)} title={`${label} ${audio[k] ? "on" : "off"}`} aria-label={label} aria-pressed={audio[k]}
-            className="grid flex-none place-items-center"
-            style={{ width: "5vmin", height: "5vmin", marginBottom: "0.8vmin", borderRadius: "1.6vmin", cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: `rgba(255,255,255,${audio[k] ? 0.7 : 0.4})` }}>
-            <span className="relative block"><Icon name={icon} />{!audio[k] && <Slash />}</span>
-          </button>
-        ))}
-        <button type="button" onClick={() => { openHealth(true); playSfx("select", "arcade"); }} title="Arcade health" aria-label="Arcade health"
-          className="grid flex-none place-items-center"
-          style={{ width: "5vmin", height: "5vmin", borderRadius: "1.6vmin", cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.7)" }}>
-          <svg viewBox="0 0 24 24" width="55%" height="55%" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4.5 12 2.5-6H21" /></svg>
-        </button>
+        <div className="flex flex-none flex-col" style={{ gap: "1vmin" }}>
+          {([["music", "music", "Music"], ["sfx", "sound", "Sounds"]] as const).map(([k, icon, label]) => (
+            <RailButton key={k} label={label} title={`${label} ${audio[k] ? "on" : "off"}`} pressed={audio[k]} onClick={() => toggleAudio(k)}>
+              <span className="relative block" style={{ opacity: audio[k] ? 1 : 0.6 }}><Icon name={icon} />{!audio[k] && <Slash />}</span>
+            </RailButton>
+          ))}
+          <RailButton label="Arcade health" onClick={() => { openHealth(true); playSfx("select", "arcade"); }}>
+            <svg viewBox="0 0 24 24" width="54%" height="54%" aria-hidden="true">{RAIL_ICONS.health}</svg>
+          </RailButton>
+        </div>
       </div>
 
       {audioBlocked && (
