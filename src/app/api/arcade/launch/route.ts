@@ -8,6 +8,9 @@
 // interpolate unvalidated input into a shell/protocol string.
 
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { libraryRoots, steamRoot } from "@/lib/steamLocal";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +25,12 @@ export async function POST(req: Request) {
 
   if (!/^\d{1,10}$/.test(appid)) {
     return Response.json({ ok: false, error: `invalid appid: ${appid.slice(0, 32)}` }, { status: 400 });
+  }
+
+  const root = steamRoot();
+  if (!root) return Response.json({ ok: false, error: "Steam isn't installed on this PC" }, { status: 404 });
+  if (!libraryRoots(root).some((r) => existsSync(join(r, "steamapps", `appmanifest_${appid}.acf`)))) {
+    return Response.json({ ok: false, error: "That game isn't installed in Steam" }, { status: 404 });
   }
 
   const url = `steam://rungameid/${appid}`;
