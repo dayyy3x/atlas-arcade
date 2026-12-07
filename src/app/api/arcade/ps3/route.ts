@@ -99,7 +99,7 @@ const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
   const missing = emuBlocked("rpcs3");
-  return Response.json({ ok: true, source: "rpcs3", games: scan().map((g) => ({ ...pub(g), blocked: missing ?? g.blocked })) });
+  return Response.json({ ok: true, problem: existsSync(GAMES_DIR) ? null : "The PS3 games folder couldn't be found.", source: "rpcs3", games: scan().map((g) => ({ ...pub(g), blocked: missing ?? g.blocked })) });
 }
 
 export async function POST(req: Request) {

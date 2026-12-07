@@ -210,11 +210,15 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // Real installed library (Steam appmanifests via /api/arcade/library).
   const [libAll, setLib] = useState<Game[]>([]);
   const lib = useMemo(() => libAll.filter((g) => !shelf.hidden.includes(`steam:${g.appid}`)), [libAll, shelf.hidden]);
+  // What the last scan couldn't read, by console. A failed scan never empties a list.
+  const [problems, setProblems] = useState<Record<string, string | null>>({});
+  const scanned = useCallback((who: string, problem?: string | null) => setProblems((p) => ({ ...p, [who]: problem ?? null })), []);
   const loadLib = useCallback(() => {
-    fetch("/api/arcade/library", { cache: "no-store" }).then((r) => r.json())
-      .then((d) => { if (d?.ok && Array.isArray(d.games)) setLib(d.games); }).catch(() => {});
-  }, []);
-  useEffect(loadLib, [loadLib]);
+    return fetch("/api/arcade/library", { cache: "no-store" }).then((r) => r.json())
+      .then((d) => { if (d?.ok && Array.isArray(d.games)) setLib(d.games); scanned("Steam", d?.ok ? null : "Steam couldn't be read."); })
+      .catch(() => scanned("Steam", "Steam couldn't be read."));
+  }, [scanned]);
+  useEffect(() => { loadLib(); }, [loadLib]);
   usePoll(loadLib, REFRESH.library);
   useEffect(() => { libRef.current = lib; }, [lib]);
   useEffect(() => { profileRef.current = showProfile; }, [showProfile]);
@@ -340,15 +344,16 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   useEffect(() => { xbDeepRef.current = xbDeep; }, [xbDeep]);
   useEffect(() => { xbAchRef.current = xbAch; }, [xbAch]);
   const loadXbox = useCallback(() => {
-    fetch("/api/arcade/xbox", { cache: "no-store" }).then((r) => r.json())
+    return fetch("/api/arcade/xbox", { cache: "no-store" }).then((r) => r.json())
       .then((d) => {
-        setXbGames(d?.games ?? []);
+        if (Array.isArray(d?.games) && (d.games.length || !d.error)) setXbGames(d.games);
+        scanned("Xbox", d?.error ? "Xbox games couldn't be read." : null);
         setXbMe(d?.me ?? null);
         setXbCacheErr(d?.error ?? null);
       })
-      .catch((e) => setXbCacheErr(String(e?.message ?? e)));
-  }, []);
-  useEffect(loadXbox, [loadXbox]);
+      .catch((e) => { setXbCacheErr(String(e?.message ?? e)); scanned("Xbox", "Xbox games couldn't be read."); });
+  }, [scanned]);
+  useEffect(() => { loadXbox(); }, [loadXbox]);
   usePoll(loadXbox, REFRESH.library);
 
   // Switch library — the real Ryujinx dumps on disk, not the placeholder seed.
@@ -357,13 +362,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const swGamesRef = useRef<SwitchGame[]>([]);
   useEffect(() => { swGamesRef.current = swGames; }, [swGames]);
   const loadSwitch = useCallback(() => {
-    fetch("/api/arcade/switch", { cache: "no-store" }).then((r) => r.json())
-      .then((d) => setSwGames(Array.isArray(d?.games)
-        ? d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform, blocked: g.blocked }))
-        : []))
-      .catch(() => { /* keep whatever we had; the tab just shows empty */ });
-  }, []);
-  useEffect(loadSwitch, [loadSwitch]);
+    return fetch("/api/arcade/switch", { cache: "no-store" }).then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.games)) setSwGames(d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform, blocked: g.blocked })));
+        scanned("Switch", d?.problem);
+      })
+      .catch(() => scanned("Switch", "Switch and Wii U games couldn't be read."));
+  }, [scanned]);
+  useEffect(() => { loadSwitch(); }, [loadSwitch]);
   usePoll(loadSwitch, REFRESH.library);
 
   // Every emulator launch. The server answers only once the game is running, has
@@ -426,7 +432,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     ...ps2Games.map((g) => ({ id: `ps2:${g.id}`, name: g.name, art: g.art, ps2Id: g.id })),
   ], [ps3Games, ps3SteamGames, ps1Games, ps2Games, ps1Bios]);
   const loadPs1 = useCallback(() => {
-    Promise.all([
+    return Promise.all([
       fetch("/api/arcade/ps1", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
       fetch("/api/arcade/ps3", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
       fetch("/api/arcade/ps2", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
@@ -437,9 +443,15 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       if (p3) setPs3Games(list(p3).sort((a, b) => a.name.localeCompare(b.name)));
       if (p2) setPs2Games(list(p2).sort((a, b) => a.name.localeCompare(b.name)));
       if (p1) setPs1Bios(p1.bios !== false);
+      for (const [who, d] of [["PS1", p1], ["PS2", p2], ["PS3", p3]] as const) scanned(who, d ? d.problem : `${who} games couldn't be read.`);
     });
-  }, []);
-  useEffect(loadPs1, [loadPs1]);
+  }, [scanned]);
+  useEffect(() => { loadPs1(); }, [loadPs1]);
+  const [scanning, setScanning] = useState(false);
+  const rescan = useCallback(() => {
+    setScanning(true);
+    Promise.all([loadLib(), loadXbox(), loadSwitch(), loadPs1()]).finally(() => setScanning(false));
+  }, [loadLib, loadXbox, loadSwitch, loadPs1]);
   usePoll(loadPs1, REFRESH.library);
 
   const launchPs1 = useCallback((id: string, name: string) => bootEmu("ps1", "DuckStation", id, name), [bootEmu]);
@@ -1660,7 +1672,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       {allOpen && <AllGames apiRef={allApi} games={allGames} onClose={() => openAll(false)}
         onFavorite={(g, on) => changeShelf({ op: "favorite", key: g.key, on })}
         onHide={(g, on) => changeShelf({ op: "hide", key: g.key, on })}
-        onClearHistory={() => changeShelf({ op: "clear-history" })} />}
+        onClearHistory={() => changeShelf({ op: "clear-history" })}
+        onRescan={rescan} scanning={scanning} problems={Object.values(problems).filter((p): p is string => !!p)} />}
 
       <ControlCenter open={cc} slots={ccChips} focus={ccFocus}
         onFocus={(i) => { ccFocusRef.current = i; setCcFocus(i); }}

@@ -114,8 +114,10 @@ function scan(): Game[] {
 const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
+  const gone = (dirs: string[], what: string) => (dirs.length && dirs.every((d) => existsSync(d)) ? null : `${what} games folder couldn't be found.`);
+  const problem = [gone(ryujinxDirs(), "A Switch"), existsSync(EMUS.cemu.exe) ? gone(cemuDirs(), "A Wii U") : null].filter(Boolean).join(" ") || null;
   const blocked = { switch: emuBlocked("ryujinx"), wiiu: emuBlocked("cemu") };
-  return Response.json({ ok: true, source: "ryujinx+cemu", games: scan().map((g) => ({ ...pub(g), blocked: blocked[g.platform] })) });
+  return Response.json({ ok: true, problem, source: "ryujinx+cemu", games: scan().map((g) => ({ ...pub(g), blocked: blocked[g.platform] })) });
 }
 
 export async function POST(req: Request) {

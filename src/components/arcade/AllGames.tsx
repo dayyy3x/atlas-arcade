@@ -52,6 +52,7 @@ export default function AllGames({
   onFavorite,
   onHide,
   onClearHistory,
+  onRescan, scanning, problems,
 }: {
   apiRef: RefObject<AllGamesApi | null>;
   games: AnyGame[];
@@ -59,6 +60,10 @@ export default function AllGames({
   onFavorite: (g: AnyGame, on: boolean) => void;
   onHide: (g: AnyGame, on: boolean) => void;
   onClearHistory: () => void;
+  onRescan: () => void;
+  scanning: boolean;
+  /** Folders or services the last scan couldn't read. */
+  problems: string[];
 }) {
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<"bar" | "grid">("grid");
@@ -89,6 +94,7 @@ export default function AllGames({
 
   const tools = [
     ...FILTERS.map((f) => ({ id: f.id as string, label: f.label, on: filter === f.id, run: () => { setFilter(f.id); setAt(0); } })),
+    { id: "rescan", label: scanning ? "Scanning…" : "Rescan", on: false, run: () => { if (!scanning) onRescan(); } },
     { id: "clear", label: sureClear ? "Press again to clear history" : "Clear play history", on: false, run: () => { if (sureClear) onClearHistory(); setSureClear(!sureClear); } },
     { id: "close", label: "Close", on: false, run: onClose },
   ];
@@ -159,6 +165,9 @@ export default function AllGames({
           <button key={t.id} type="button" aria-pressed={t.on || undefined} onClick={() => { setBar(n); t.run(); }} style={chip(zone === "bar" && n === Math.min(bar, tools.length - 1), t.on)}>{t.label}</button>
         ))}
       </div>
+      {problems.length > 0 && (
+        <div role="alert" className="flex-none" style={{ marginBottom: "1.4vmin", fontSize: "1.6vmin", color: "#fbbf24" }}>{problems.join(" ")}</div>
+      )}
 
       <div className="flex-1 overflow-y-auto" style={{ minHeight: 0, padding: "0.6vmin 0.6vmin 4vmin" }}>
         {!shown.length && (
