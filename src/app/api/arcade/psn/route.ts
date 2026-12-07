@@ -3,8 +3,9 @@
 // GET  → played titles from PSN, or linked:false when there's no token yet.
 // POST → store an npsso token ({ npsso }). The token is written to disk and
 //        never read back out; responses carry games only.
+// DELETE → unlink: delete the stored token and forget cached account data.
 
-import { isLinked, myProfile, playedTitles, setNpsso, type PsnGame, type PsnProfile } from "@/lib/psn";
+import { isLinked, myProfile, playedTitles, setNpsso, unlinkPsn, type PsnGame, type PsnProfile } from "@/lib/psn";
 import { freshness } from "@/lib/steamLocal";
 
 export const dynamic = "force-dynamic";
@@ -54,5 +55,16 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, linked: true, count: games.length, onlineId: me?.onlineId ?? null });
   } catch (e) {
     return Response.json({ ok: false, linked: true, error: String((e as Error)?.message ?? e) }, { status: 502 });
+  }
+}
+
+export function DELETE() {
+  try {
+    unlinkPsn();
+    cache = null;
+    return Response.json({ ok: true, linked: false });
+  } catch (e) {
+    console.error("[arcade/psn] unlink failed:", (e as Error)?.message);
+    return Response.json({ ok: false, error: "The saved PSN sign-in couldn't be deleted." }, { status: 500 });
   }
 }
