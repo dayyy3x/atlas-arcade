@@ -1,6 +1,6 @@
 "use client";
 
-// ATLAS ARCADE — the color behind Home, taken from the game on screen. It's that game's
+// ATLAS ARCADE — the color behind Home and the Store, taken from the game on screen. It's that game's
 // own picture, blurred until only the colors are left, so nothing has to be worked out
 // and any console's art works. The old one stays underneath while the new one fades in.
 

@@ -8,6 +8,7 @@
 // The launcher owns the pad and keyboard and drives this through `apiRef`.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import GameBackdrop from "./GameBackdrop";
 import { Tell, TellStyles, type Live } from "./HomeTab";
 import type { Platform, StoreItem, StoreRow } from "@/lib/arcadeStore";
 
@@ -22,7 +23,7 @@ export interface StoreTabApi {
   search: () => void;
 }
 
-const GOLD = "#f5c542", GREEN = "#8ee0a6", T2 = "#b4b8c4", LINE = "rgba(255,255,255,0.13)";
+const GOLD = "#f5c542", GREEN = "#8ee0a6", T2 = "#c8cbd4", LINE = "rgba(255,255,255,0.16)";
 // Condensed display face for headings. Bahnschrift ships with Windows, so nothing is downloaded.
 const DISPLAY: CSSProperties = { fontFamily: "'Barlow Condensed', Bahnschrift, 'Arial Narrow', sans-serif", fontStretch: "75%", textTransform: "uppercase", lineHeight: 1 };
 const NAME: Record<Platform, string> = { steam: "Steam", playstation: "PlayStation", xbox: "Xbox" };
@@ -70,7 +71,7 @@ function StoreStyles() {
     <style>{`
       .st { --ring: ${GOLD}; }
       .st button { cursor: pointer; text-align: left; }
-      .st-panel { background: rgba(22,25,34,.92); border: 1px solid ${LINE}; border-radius: 1.6vmin; }
+      .st-panel { background: rgba(12,14,19,.62); border: 1px solid ${LINE}; border-radius: 1.6vmin; }
       .st-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 2.9vmin; margin-bottom: 1.2vmin; }
       .st-list { display: flex; flex-direction: column; justify-content: space-between; overflow-x: hidden; padding: 2vmin 2vmin 1.2vmin; scrollbar-width: none; }
       /* Rows and text links reach past the panel's padding by exactly their own, so the highlight
@@ -303,10 +304,13 @@ export default function StoreTab({
     return () => { apiRef.current = null; };
   });
 
-  const page = { left: "max(var(--rail), 1vmin)", color: "#f4f5f7", gap: "1.8vmin", padding: "2.6vmin 2.8vmin 2.6vmin 1.6vmin", background: "#08090d" } as const;
+  const page = { left: "max(var(--rail), 1vmin)", color: "#f4f5f7", gap: "1.8vmin", padding: "2.6vmin 2.8vmin 2.6vmin 1.6vmin" } as const;
+  // The highlighted game sets the colors, or the featured one when none is highlighted.
+  const lit = focused ? { deals: topDeals, fresh: freshRow, grid: listed }[zone as string]?.[i] : undefined;
+  const tint = (lit ?? (browsing ? listed[0] : undefined) ?? hero)?.art ?? "";
   if (!rows.length) {
     return (
-      <div className="absolute bottom-0 right-0 top-0 z-10 grid place-items-center" style={{ ...page, fontSize: "1.9vmin", color: T2 }}>
+      <div className="absolute bottom-0 right-0 top-0 z-10 grid place-items-center" style={{ ...page, fontSize: "1.9vmin", color: T2, background: "#0b0c10" }}>
         {fresh ? "The stores didn't answer. Arcade will keep trying." : "Loading the stores…"}
       </div>
     );
@@ -316,6 +320,7 @@ export default function StoreTab({
   const clamp: CSSProperties = { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" };
   return (
     <div ref={shell} data-native-scroll className="st absolute bottom-0 right-0 top-0 z-10 flex flex-col" style={page} onPointerMove={touch} onKeyDown={touch}>
+      <GameBackdrop art={tint} />
       <StoreStyles />
       <TellStyles />
 
