@@ -101,7 +101,7 @@ function xbNeighbor(cur: number, dx: number, dy: number): number {
   return best;
 }
 
-export default function ArcadeLauncher({ bedRef, onExit }: { bedRef: RefObject<HTMLAudioElement | null>; onExit: () => void }) {
+export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudioElement | null> }) {
   const [tab, setTab] = useState(0);
   const [row, setRow] = useState<0 | 1>(1);
   const [col, setCol] = useState(0);
@@ -1278,6 +1278,12 @@ export default function ArcadeLauncher({ bedRef, onExit }: { bedRef: RefObject<H
     window.setTimeout(() => { launchRef.current = null; setLaunching(null); }, 2400);
   }, [duck, rumble, launchGame, selectPsTile, launchXbox, endIntro, enterRail, bankFor, bootSwitch, bootPs1, bootPs3]);
 
+  // Arcade is its own app: backing out of a section lands on Arcade's Home, never on
+  // whatever page came before it.
+  const goHome = useCallback(() => {
+    if (tabRef.current !== 0) setTabClamped(0, true);
+  }, [setTabClamped]);
+
   const back = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
     if (storeDetailRef.current) { setStoreDetail(null); playSfx("back", "arcade"); return; }
@@ -1291,8 +1297,8 @@ export default function ArcadeLauncher({ bedRef, onExit }: { bedRef: RefObject<H
     // On a console tab, Ⓑ climbs out of the lower row before it leaves the arcade.
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
-    onExit();
-  }, [onExit, bankFor, endIntro]);
+    goHome();
+  }, [goHome, bankFor, endIntro]);
 
   useEffect(() => {
     let raf = 0;
@@ -1554,7 +1560,7 @@ export default function ArcadeLauncher({ bedRef, onExit }: { bedRef: RefObject<H
           onFocus={(i) => { colRef.current = i; setCol(i); setRow(1); }}
           onSelect={(i) => { colRef.current = i; setCol(i); setRow(1); select(); bootSwitch(i); }}
           onShop={() => { const i = TABS.findIndex((t) => t.key === "store"); if (i >= 0) setTabClamped(i); }}
-          onExit={onExit} />
+          onExit={goHome} />
       ) : active.key === "ps3" ? (
         <Ps3XmbTab
           games={ps3TabGames}

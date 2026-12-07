@@ -5,11 +5,9 @@
 // counts as a user gesture) and retries on the first interaction on cold loads.
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import ArcadeLauncher from "./ArcadeLauncher";
 
 export default function Arcade() {
-  const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const bedRef = useRef<HTMLAudioElement | null>(null);
 
@@ -31,5 +29,5 @@ export default function Arcade() {
   }, [mounted]);
 
   if (!mounted) return <div style={{ position: "fixed", inset: 0, background: "#06070e" }} />;
-  return <ArcadeLauncher bedRef={bedRef} onExit={() => router.back()} />;
+  return <ArcadeLauncher bedRef={bedRef} />;
 }

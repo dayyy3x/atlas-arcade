@@ -234,7 +234,7 @@ export default function SwitchTab({
                     <span>💤</span> Sleep PC {busy === "sleep" && "…"}
                   </button>
                   <button type="button" className="ns-pbtn danger" disabled={!!busy} onClick={() => { playSfx("back", "switch"); setDock(null); onExit?.(); }}>
-                    <span>⏻</span> Exit arcade
+                    <span>🏠</span> Arcade home
                   </button>
                 </div>
               )}
