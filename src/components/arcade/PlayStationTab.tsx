@@ -228,13 +228,7 @@ export default function PlayStationTab({
                   background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.3)",
                   color: "#eef3f9", fontSize: "1.5vmin",
                 }} />
-              <button type="submit" disabled={linkBusy || !npsso.trim()} style={{
-                padding: "1.1vmin 2.4vmin", borderRadius: "0.6vmin", border: "none",
-                background: npsso.trim() ? "#f2f5f9" : "rgba(255,255,255,0.14)",
-                color: npsso.trim() ? "#08111c" : "rgba(255,255,255,0.55)",
-                fontSize: "1.5vmin", fontWeight: 700, lineHeight: 1,
-                cursor: npsso.trim() ? "pointer" : "default",
-              }}>{linkBusy ? "Checking…" : "Link"}</button>
+              <button type="submit" disabled={linkBusy || !npsso.trim()} className="act-b act-main" style={{ padding: "1.1vmin 2.4vmin", borderRadius: "999px", fontSize: "1.5vmin", fontWeight: 700, lineHeight: 1 }}>{linkBusy ? "Checking…" : "Link"}</button>
             </div>
             {linkErr && <div role="alert" style={{ marginTop: "0.8vmin", fontSize: "1.4vmin", color: "#ffb4b4" }}>{linkErr}</div>}
           </form>
@@ -255,13 +249,7 @@ export default function PlayStationTab({
           </button>
         )}
         <button type="button" onClick={() => onSelect(col)} disabled={!sel?.ready}
-          className="ax-i" style={{
-            marginTop: "1.6vmin", padding: "1.1vmin 3.2vmin", borderRadius: "0.6vmin", border: "none",
-            background: sel?.ready ? "#f2f5f9" : "rgba(255,255,255,0.14)",
-            color: sel?.ready ? "#08111c" : "rgba(255,255,255,0.55)",
-            fontSize: "1.6vmin", fontWeight: 700, lineHeight: 1,
-            cursor: sel?.ready ? "pointer" : "default",
-          }}>
+          className="act-b act-main" style={{ marginTop: "1.6vmin", padding: "1.2vmin 3.2vmin", borderRadius: "999px", fontSize: "1.6vmin", fontWeight: 700, lineHeight: 1 }}>
           {busy ? "Opening…" : sel?.ready
             ? <PsPrompt b="cross" size={1.5}>{(sel?.action ?? "").replace(/^▶\s*/, "")}</PsPrompt>
             : sel?.action}

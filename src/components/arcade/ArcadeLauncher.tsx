@@ -1580,7 +1580,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const romSystemByName = new Map(ps1Games.map((g) => [g.name, g.system] as const));
 
   return (
-    <div id="arcade-root" data-away={away ? "1" : "0"} className="fixed inset-0 select-none overflow-hidden" style={{ fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#f4f4f5", background: "radial-gradient(ellipse at 22% -12%, rgba(255,255,255,0.055), transparent 58%), #0a0a0b" }}>
+    <div id="arcade-root" data-away={away ? "1" : "0"} className="fixed inset-0 select-none overflow-hidden" style={{ ["--accent" as string]: active.key === "ps3" ? "#bf7bff" : active.key === "switch" ? "#ff5a66" : active.color, fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#f4f4f5", background: "radial-gradient(ellipse at 22% -12%, rgba(255,255,255,0.055), transparent 58%), #0a0a0b" }}>
       {/* back hint */}
 
       {/* ── SIDEBAR ── */}
@@ -1784,9 +1784,9 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           <div style={{ marginTop: "1.6vmin", fontSize: "2vmin", color: prompt.kind === "fail" ? "#fca5a5" : "#d4d4d8", maxWidth: "80vmin", lineHeight: 1.5 }}>{prompt.msg}</div>
           <div className="flex" style={{ marginTop: "3.4vmin", gap: "1.6vmin" }}>
             {prompt.yes && (
-              <button type="button" onClick={answerPrompt} style={{ padding: "1.2vmin 2.6vmin", borderRadius: "1vmin", fontSize: "1.8vmin", fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,0.2)", background: "#fafafa", color: "#0a0a0b" }}>Ⓐ {prompt.yes.label}</button>
+              <button type="button" onClick={answerPrompt} className="act-b act-main" style={{ padding: "1.2vmin 2.6vmin", borderRadius: "999px", fontSize: "1.8vmin", fontWeight: 700 }}>Ⓐ {prompt.yes.label}</button>
             )}
-            <button type="button" onClick={() => showPrompt(null)} style={{ padding: "1.2vmin 2.6vmin", borderRadius: "1vmin", fontSize: "1.8vmin", fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.1)", color: "#fafafa" }}>Ⓑ {prompt.kind === "ask" ? "Cancel" : "Close"}</button>
+            <button type="button" onClick={() => showPrompt(null)} className="act-b act-side" style={{ padding: "1.2vmin 2.6vmin", borderRadius: "999px", fontSize: "1.8vmin", fontWeight: 700 }}>Ⓑ {prompt.kind === "ask" ? "Cancel" : "Close"}</button>
           </div>
         </div>
       )}

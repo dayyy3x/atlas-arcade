@@ -12,6 +12,7 @@ export const RAIL_ICONS: Record<string, ReactNode> = {
   health: <path {...S} d="M3 12h4l2.5-6 4.5 12 2.5-6H21" />,
 };
 
+/** Shared look for every sidebar button and every main action button. `--accent` is the open section's color. */
 export function RailStyles() {
   return (
     <style>{`
@@ -24,7 +25,13 @@ export function RailStyles() {
       .rail-b[data-on="1"] { color: #fff; background: #3a3d46; border-color: var(--glow); }
       .rail-b:hover img, .rail-b[data-focus="1"] img, .rail-b[data-on="1"] img { opacity: 1; }
       .rail-b:active { transform: translateY(2px); box-shadow: inset 0 0.3vmin 0.8vmin rgba(0,0,0,.6); }
-      @media (prefers-reduced-motion: reduce) { .rail-b { transition: none; } .rail-b[data-focus="1"] { transform: none; } }
+      .act-b { border: 2px solid transparent; transition: transform .16s ease, box-shadow .16s ease, filter .16s ease; cursor: pointer; }
+      .act-main { background: var(--accent); color: #07101c; }
+      .act-side { background: rgba(10,12,18,.5); border-color: var(--accent); color: #fff; }
+      .act-b:hover:not(:disabled), .act-b:focus-visible { transform: translateY(-2px); filter: brightness(1.08); outline: none; box-shadow: 0 0 0 2px #0b0d12, 0 0 0 4px var(--accent), 0 0 2.2vmin -0.4vmin var(--accent); }
+      .act-b:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 0.3vmin 0.8vmin rgba(0,0,0,.4); }
+      .act-b:disabled { background: #4a4d55; color: #c9ccd3; cursor: default; }
+      @media (prefers-reduced-motion: reduce) { .act-b, .act-b:hover, .act-b:active { transition: none; transform: none !important; } .rail-b { transition: none; } .rail-b[data-focus="1"] { transform: none; } }
     `}</style>
   );
 }

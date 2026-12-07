@@ -391,8 +391,8 @@ export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, f
               {featured.detail}
             </p>
             <button type="button" onClick={featured.run}
-              className={`${fx(1, 0)} inline-flex items-center rounded-full font-bold`}
-              style={{ marginTop: "1.7vmin", padding: "1.05vmin 3.2vmin", fontSize: "1.55vmin", lineHeight: 1, gap: "0.7vmin", background: "#fafafa", color: "#0b0b0d" }}>
+              className={`${fx(1, 0)} act-b act-main inline-flex items-center rounded-full font-bold`}
+              style={{ marginTop: "1.7vmin", padding: "1.05vmin 3.2vmin", fontSize: "1.7vmin", lineHeight: 1, gap: "0.7vmin" }}>
               <span style={{ fontSize: "1.2vmin", lineHeight: 1 }}>▶</span>Play
             </button>
           </div>
