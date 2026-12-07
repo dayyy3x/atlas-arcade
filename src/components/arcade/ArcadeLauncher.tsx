@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { BorderBeam } from "@/components/magicui/border-beam";
 import { BlurFade } from "@/components/magicui/blur-fade";
-import HomeTab, { HomeLibrary, COMMUNITY_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
+import AllGames, { type AllGamesApi, type AnyGame } from "./AllGames";
+import HomeTab, { COMMUNITY_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
 import BrandMark from "./BrandMark";
 import ProfileView, { type FullProfile } from "./ProfileView";
 import PlayStationTab, { type PsTile } from "./PlayStationTab";
@@ -154,12 +155,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const psLibRef = useRef(false), psLibFocusRef = useRef(0);
   useEffect(() => { psLibRef.current = psLib; }, [psLib]);
   useEffect(() => { psLibFocusRef.current = psLibFocus; }, [psLibFocus]);
-  // Home "See More" → full Steam-library grid overlay.
-  const [homeLib, setHomeLib] = useState(false);
-  const [homeLibFocus, setHomeLibFocus] = useState(0);
-  const homeLibRef = useRef(false), homeLibFocusRef = useRef(0);
-  useEffect(() => { homeLibRef.current = homeLib; }, [homeLib]);
-  useEffect(() => { homeLibFocusRef.current = homeLibFocus; }, [homeLibFocus]);
+  // Every game from every console, with search.
+  const [allOpen, setAllOpen] = useState(false);
+  const allRef = useRef(false);
+  const allApi = useRef<AllGamesApi | null>(null);
+  const openAll = useCallback((on: boolean) => { allRef.current = on; setAllOpen(on); }, []);
 
   // Home-page controller focus: column (1 centre / 2 right / 3 far right),
   // row within that column, and sub-index for horizontal rows.
@@ -952,7 +952,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // tab there's no page to turn, so they fall back to walking the rail.
   const shoulder = useCallback((dir: 1 | -1) => {
     if (introRef.current) { endIntro(); return; }
-    if (promptRef.current || healthRef.current || trophiesRef.current || storeDetailRef.current || ccRef.current) return;
+    if (promptRef.current || healthRef.current || allRef.current || trophiesRef.current || storeDetailRef.current || ccRef.current) return;
     const k = TABS[tabRef.current].key;
     if (k === "playstation") {
       const to = dir > 0;
@@ -1000,18 +1000,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       if (dx) healthApi.current?.move(dx > 0 ? 1 : -1); else if (dy) healthApi.current?.scroll(dy > 0 ? 1 : -1);
       return;
     }
+    if (allRef.current) { allApi.current?.move(dx, dy); playSfx("nav", "arcade"); return; }
     if (trophiesRef.current) { if (dy) trophyApi.current?.move(dy); return; }
     if (storeDetailRef.current) { if (dx) storeApi.current?.move(dx > 0 ? 1 : -1); return; }
     if (launchRef.current !== null || profileRef.current) return;
-    // Full-library overlay owns the pad while open — grid nav, 6 across.
-    if (homeLibRef.current) {
-      const n = libRef.current.length;
-      if (!n) return;
-      const step = dx !== 0 ? dx : dy * 6;
-      const next = Math.max(0, Math.min(n - 1, homeLibFocusRef.current + step));
-      if (next !== homeLibFocusRef.current) { homeLibFocusRef.current = next; setHomeLibFocus(next); playSfx("nav", "arcade"); rumble(0.1, 0.2, 40); }
-      return;
-    }
     // SIDEBAR focused: up/down walks the highlight, right commits it and steps
     // into the content. Nothing opens until you commit.
     if (rowRef.current === 0) {
@@ -1264,13 +1256,9 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (promptRef.current) { answerPrompt(); return; }
     if (ccRef.current) { pickCc(ccChipsRef.current[ccFocusRef.current]?.id ?? ""); return; }
     if (healthRef.current) { healthApi.current?.select(); return; }
+    if (launchRef.current === null && allRef.current) { playSfx("select", "arcade"); allApi.current?.select(); return; }
     if (trophiesRef.current) { trophyApi.current?.select(); return; }
     if (storeDetailRef.current) { storeApi.current?.select(); return; }
-    if (homeLibRef.current) {
-      const g = libRef.current[homeLibFocusRef.current];
-      if (g) { playSfx("select", "arcade"); launchGame(g); }
-      return;
-    }
     if (psLibRef.current) {
       const g = libRefG.current[psLibFocusRef.current];
       if (!g?.conceptId) { playSfx("blocked"); return; }
@@ -1353,6 +1341,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (promptRef.current) { showPrompt(null); playSfx("back", "arcade"); return; }
     if (ccRef.current) { toggleCc(false); return; }
     if (healthRef.current) { openHealth(false); playSfx("back", "arcade"); return; }
+    if (launchRef.current === null && allRef.current) { playSfx("back", "arcade"); if (!allApi.current?.back()) openAll(false); return; }
     if (trophiesRef.current) { openTrophies(false); playSfx("back"); return; }
     if (storeDetailRef.current) {
       playSfx("back", "arcade");
@@ -1362,7 +1351,6 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     // Was psSfx(), so Ⓑ only spoke on the PlayStation tab and every other skin
     // backed out in silence. Each tab now backs out in its own voice.
     playSfx("back", bankFor(TABS[tabRef.current].key));
-    if (homeLibRef.current) { homeLibRef.current = false; setHomeLib(false); return; }
     if (psLibRef.current) { psLibRef.current = false; setPsLib(false); return; }
     if (profileRef.current) { setShowProfile(false); return; }
     if (launchRef.current !== null) { launchRef.current = null; setLaunching(null); return; }
@@ -1370,7 +1358,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
     goHome();
-  }, [goHome, bankFor, endIntro, showPrompt, openHealth, openTrophies, toggleCc]);
+  }, [goHome, bankFor, endIntro, showPrompt, openHealth, openTrophies, openAll, toggleCc]);
 
   useEffect(() => {
     let raf = 0;
@@ -1436,13 +1424,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       else if (k === "ArrowUp") { e.preventDefault(); move(0, -1); }
       else if (k === "Enter" || k === " ") { e.preventDefault(); select(); }
       else if (k === "Escape" || k === "Backspace") { e.preventDefault(); back(); }
+      else if (k === "/") { e.preventDefault(); if (!promptRef.current && !healthRef.current) openAll(true); }
       else if (k === "c" && !e.ctrlKey && !e.metaKey) toggleCc();
       else if (k === "]" || k === "e") shoulder(1);
       else if (k === "[" || k === "q") shoulder(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, select, back, shoulder, toggleCc]);
+  }, [move, select, back, shoulder, toggleCc, openAll]);
 
   // Touch: a horizontal finger-swipe scrolls through the games with real fling
   // momentum — it feeds the same move() engine the d-pad and arrows use, so it
@@ -1513,6 +1502,16 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       window.removeEventListener("touchcancel", end);
     };
   }, [move]);
+
+  const allGames: AnyGame[] = [
+    ...lib.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, note: null, run: () => launchGame(g) })),
+    ...xbGames.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, note: g.installed ? null : "Opens the Microsoft Store", run: () => launchXboxGame(g) })),
+    ...swGames.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, note: null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
+    ...ps1Games.map((g) => ({ key: `ps1:${g.id}`, name: g.name, platform: "PS1", art: g.art, note: null, run: () => launchPs1(g.id, g.name) })),
+    ...ps2Games.map((g) => ({ key: `ps2:${g.id}`, name: g.name, platform: "PS2", art: g.art, note: null, run: () => launchPs2(g.id, g.name) })),
+    ...ps3Games.map((g) => ({ key: `ps3:${g.id}`, name: g.name, platform: "PS3", art: g.art, note: null, run: () => bootEmu("ps3", "RPCS3", g.id, g.name) })),
+    ...psnRaw.filter((g) => g.kind !== "app").map((g) => ({ key: `psn:${g.id}`, name: g.name, platform: g.platform, art: g.image, note: "Opens Remote Play", run: launchRemotePlay })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
 
   const heroTitle = row === 1 && games[col] ? games[col] : active.name;
   const heroSub = active.key === "store"
@@ -1612,10 +1611,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         }}
         onClose={() => { psLibRef.current = false; setPsLib(false); playSfx("back"); }} />
 
-      <HomeLibrary open={homeLib} games={lib} focus={homeLibFocus}
-        onFocus={(i) => { homeLibFocusRef.current = i; setHomeLibFocus(i); }}
-        onLaunch={(g) => launchGame(g)}
-        onClose={() => { homeLibRef.current = false; setHomeLib(false); playSfx("back", "arcade"); }} />
+      {allOpen && <AllGames apiRef={allApi} games={allGames} onClose={() => openAll(false)} />}
 
       <ControlCenter open={cc} slots={ccChips} focus={ccFocus}
         onFocus={(i) => { ccFocusRef.current = i; setCcFocus(i); }}
@@ -1651,7 +1647,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       ) : active.key === "ps3" ? (
         <Ps3XmbTab
           games={ps3TabGames}
-          blocked={!!prompt || !!launching || health || cc}
+          blocked={!!prompt || !!launching || health || cc || allOpen}
           col={col} focused={row === 1} clock={clock}
           onFocus={(i) => { colRef.current = i; setCol(i); setRow(1); }}
           onSelect={(i) => {
@@ -1669,7 +1665,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           onOpen={openStoreDetail}
           onFocus={(rail: number, c: number) => { stRailRef.current = rail; setStRail(rail); colRef.current = c; setCol(c); setRow(1); }} />
       ) : active.key === "main" ? (
-        <HomeTab apiRef={homeApi} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { homeLibRef.current = true; setHomeLib(true); homeLibFocusRef.current = 0; setHomeLibFocus(0); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
+        <HomeTab apiRef={homeApi} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
       <>
       {/* hero */}
