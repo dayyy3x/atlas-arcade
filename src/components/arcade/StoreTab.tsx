@@ -36,6 +36,7 @@ const FILTERS: { id: Filter; label: string; empty: string }[] = [
   { id: "deals", label: "Deals", empty: "No deals in this list right now." },
   { id: "new", label: "New releases", empty: "No new releases in this list right now." },
   { id: "installed", label: "Installed", empty: "None of the games shown today are installed here." },
+  { id: "wishlist", label: "Wishlist", empty: "Your wishlist is empty. Open a game and choose Add to wishlist." },
 ];
 interface View {
   title: string;
@@ -91,6 +92,7 @@ function StoreStyles() {
 
 export default function StoreTab({
   apiRef, rows, clock, fresh, focused, paused, isInstalled, onOpen,
+  wishlist, onWish,
 }: {
   apiRef: RefObject<StoreTabApi | null>;
   rows: StoreRow[];
@@ -102,6 +104,8 @@ export default function StoreTab({
   paused: boolean;
   isInstalled: (id: string) => boolean;
   onOpen: (it: StoreItem) => void;
+  wishlist: StoreItem[];
+  onWish: (it: StoreItem, on: boolean) => void;
 }) {
   const all = useMemo(() => uniq(rows.flatMap((r) => r.items)), [rows]);
   const deals = useMemo(() => all.filter((i) => i.discount).sort((a, b) => (b.discount ?? 0) - (a.discount ?? 0)), [all]);
@@ -174,6 +178,8 @@ export default function StoreTab({
     if (filter === "deals") items = deals;
     if (filter === "new") items = news;
     if (filter === "installed") items = all.filter((i) => isInstalled(i.id));
+    // Saved games carry no price, so use today's listing when there is one.
+    if (filter === "wishlist") items = wishlist.map((w) => all.find((i) => i.id === w.id) ?? w);
     if (view?.platform) items = items.filter((i) => i.platform === view.platform);
     if (q) {
       const words = q.toLowerCase().split(/\s+/);
@@ -181,7 +187,7 @@ export default function StoreTab({
       if (filter === "all" && !view?.row && (!view?.platform || view.platform === "steam") && found?.q === q) items = uniq([...items, ...found.items]);
     }
     return items;
-  }, [view, q, rows, all, deals, news, isInstalled, found]);
+  }, [view, q, rows, all, deals, news, isInstalled, found, wishlist]);
   const browsing = !!view || !!q;
 
   const open = (v: View) => { touch(); if (!browsing) cameFrom.current = at; setView(v); setAt({ zone: "grid", i: 0 }); };
@@ -190,11 +196,13 @@ export default function StoreTab({
     setView(null); setAt(cameFrom.current); touch();
   };
 
+  const wished = (id: string) => wishlist.some((w) => w.id === id);
   // Every control by section, in focus order, so mouse, keyboard and pad run the same thing.
   const acts: Record<Zone, (() => void)[]> = {
     art: hero ? [() => onOpen(hero)] : [],
     hero: hero ? [
       () => onOpen(hero),
+      () => onWish(hero, !wished(hero.id)),
     ] : [],
     deals: [...topDeals.map((d) => () => onOpen(d)), () => open({ title: "Deals", filter: "deals" })],
     moving: moving.map((m) => () => open({ title: m.label, row: m.key, filter: "all" })),
@@ -383,6 +391,7 @@ export default function StoreTab({
                 </div>
                 <div className="flex items-center" style={{ gap: "1.2vmin", marginTop: "1.8vmin" }}>
                   <button type="button" className="st-btn st-main" data-f={F("hero", 0)} onClick={run("hero", 0)}>View details</button>
+                  <button type="button" className="st-btn st-line" aria-pressed={wished(hero.id)} data-f={F("hero", 1)} onClick={run("hero", 1)}>{wished(hero.id) ? "✓ On your wishlist" : "Add to wishlist"}</button>
                   <span className="flex" style={{ gap: "0.2vmin", marginLeft: "auto" }}>
                     {featured.map((f, n) => (
                       <button key={f.id} type="button" aria-label={`Show ${f.name}`} aria-current={f.id === hero.id} onClick={() => { touch(); turned.current = Date.now(); setSpot(n); }} style={{ padding: "1vmin 0.5vmin" }}>
