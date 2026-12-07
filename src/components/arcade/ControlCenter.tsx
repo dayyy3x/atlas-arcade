@@ -18,7 +18,7 @@
 export interface QuickSlot {
   id: string;
   label: string;
-  icon: "home" | "bell" | "friends" | "pad" | "profile" | "power" | "health";
+  icon: "home" | "bell" | "friends" | "pad" | "profile" | "power" | "health" | "music" | "sound" | "trophy";
   badge?: string | null;
   live?: boolean;
   /** 0–100 draws a real battery; null draws the outline only. */
@@ -28,11 +28,18 @@ export interface QuickSlot {
   danger?: boolean;
   /** Dimmed: present but with nothing behind it. */
   inert?: boolean;
+  /** A switch: draws a slash when off. */
+  on?: boolean;
 }
 
 const S = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
-function Icon({ name }: { name: QuickSlot["icon"] }) {
+/** Laid over an icon that is switched off. */
+export function Slash() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" className="absolute inset-0 h-full w-full"><path d="M4 4l16 16" stroke="#ff8f8f" strokeWidth="2.4" strokeLinecap="round" /></svg>;
+}
+
+export function Icon({ name }: { name: QuickSlot["icon"] }) {
   const box = { width: "3vmin", height: "3vmin", display: "block" } as const;
   switch (name) {
     case "home":
@@ -46,6 +53,12 @@ function Icon({ name }: { name: QuickSlot["icon"] }) {
       return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M8.4 8h7.2c2 0 3.2 1.3 3.7 3.2l1.1 4.4c.5 2-.7 3.4-2.3 3.4-1.2 0-1.9-.7-2.6-1.7l-.8-1.2H9.3l-.8 1.2c-.7 1-1.4 1.7-2.6 1.7-1.6 0-2.8-1.4-2.3-3.4l1.1-4.4C5.2 9.3 6.4 8 8.4 8Z" /><path {...S} d="M9.6 8V6.4h4.8V8" /></svg>;
     case "profile":
       return <svg viewBox="0 0 24 24" style={box}><circle {...S} cx="12" cy="8.5" r="3.6" /><path {...S} d="M4.8 20.2c0-3.7 3.2-6.1 7.2-6.1s7.2 2.4 7.2 6.1" /></svg>;
+    case "music":
+      return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M9 18V5.5L19 3.5V16" /><circle {...S} cx="6.5" cy="18" r="2.5" /><circle {...S} cx="16.5" cy="16" r="2.5" /></svg>;
+    case "sound":
+      return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path {...S} d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /></svg>;
+    case "trophy":
+      return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3.5 3.5 0 0 0 3.7 4M16 6h3.500a3.5 3.5 0 0 1-3.7 4M12 13v4M8.500 20h7M10 17h4" /></svg>;
     case "health":
       return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M3 12h4l2.5-6 4.5 12 2.5-6H21" /></svg>;
     case "power":
@@ -100,7 +113,7 @@ export default function ControlCenter({
           return (
             <button key={s.id} type="button"
               onMouseEnter={() => onFocus(i)} onClick={() => onPick(s.id)}
-              title={s.label}
+              title={s.label} aria-pressed={s.on}
               className="relative flex flex-col items-center justify-center transition-all duration-150 ease-out"
               style={{
                 width: "8vmin", height: "8vmin", borderRadius: "1.4vmin", gap: "0.5vmin",
@@ -120,7 +133,7 @@ export default function ControlCenter({
                   border: on ? "0.2vmin solid rgba(255,255,255,0.85)" : "0.2vmin solid rgba(255,255,255,0.25)",
                 }} />
               ) : (
-                <Icon name={s.icon} />
+                <span className="relative block"><Icon name={s.icon} />{s.on === false && <Slash />}</span>
               )}
 
               {s.icon === "pad" && <Battery pct={s.battery ?? null} />}

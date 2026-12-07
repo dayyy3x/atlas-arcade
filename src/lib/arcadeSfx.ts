@@ -93,6 +93,22 @@ export function sfxBlocked(): boolean { return !unlocked && refusals > 0; }
 export function onSfxBlocked(fn: (() => void) | null) { onBlocked = fn; }
 export function setSfxMuted(m: boolean) { muted = m; }
 
+// The player's own sound settings, remembered between visits. Separate from
+// `muted` above, which is Arcade going quiet while a game has the screen.
+export interface AudioPrefs { music: boolean; sfx: boolean }
+const PREFS_KEY = "arcade.audio";
+let prefs: AudioPrefs | null = null;
+export function audioPrefs(): AudioPrefs {
+  if (prefs) return prefs;
+  let saved: Partial<AudioPrefs> = {};
+  try { saved = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}") ?? {}; } catch { /* first visit, or storage off */ }
+  return (prefs = { music: saved.music !== false, sfx: saved.sfx !== false });
+}
+export function setAudioPrefs(next: AudioPrefs) {
+  prefs = next;
+  try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* still applies until reload */ }
+}
+
 /**
  * Arm the unlock. Kept armed until a gesture actually succeeds — a controller
  * can't grant one, so the listeners must survive until the player touches a key or
@@ -131,7 +147,7 @@ export function playSfx(key: Sfx, bank: Bank = "ps") {
   // The player finds the downward-move sound (a whistle) grating on controller nav.
   if (key === "down") return;
   const id = `${bank}:${key}`;
-  if (muted || typeof window === "undefined" || missing.has(id)) return;
+  if (muted || typeof window === "undefined" || missing.has(id) || !audioPrefs().sfx) return;
   preloadSfx(bank);
   const voices = pool[id];
   if (!voices?.length) return;

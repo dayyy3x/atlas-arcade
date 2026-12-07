@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ArcadeLauncher from "./ArcadeLauncher";
+import { audioPrefs } from "@/lib/arcadeSfx";
 
 export default function Arcade() {
   const [mounted, setMounted] = useState(false);
@@ -15,7 +16,7 @@ export default function Arcade() {
   useEffect(() => {
     if (!mounted) return;
     const bed = new Audio("/arcade/music/arcade-bg.mp3");
-    bed.loop = true; bed.volume = 0.15; bed.preload = "auto";
+    bed.loop = true; bed.volume = 0.15; bed.preload = "auto"; bed.muted = !audioPrefs().music;
     bedRef.current = bed;
     // Play from the top the instant the first chunk decodes. The old random
     // drop-in seeked up to ~8 min into the file, and playback then stalled
