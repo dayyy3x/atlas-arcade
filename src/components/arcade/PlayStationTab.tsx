@@ -39,13 +39,12 @@ const when = (iso: string) => {
 };
 
 export default function PlayStationTab({
-  tiles, col, focused, busy, err, onFocus, onSelect, onLink, linkBusy, linkErr, media, onMedia, mediaCount, deep, card, onCard, openRef, installedIds, onToggleInstalled, userName, plus, signedIn, avatar, clock,
+  tiles, col, focused, busy, onFocus, onSelect, onLink, linkBusy, linkErr, media, onMedia, mediaCount, deep, card, onCard, openRef, installedIds, onToggleInstalled, userName, plus, signedIn, avatar, clock,
 }: {
   tiles: PsTile[];
   col: number;
   focused: boolean;
   busy: boolean;
-  err: string | null;
   onFocus: (i: number) => void;
   onSelect: (i: number) => void;
   onLink: (npsso: string) => void;
@@ -84,7 +83,7 @@ export default function PlayStationTab({
   usePoll(loadNews, REFRESH.news);
 
   const [npsso, setNpsso] = useState("");
-  const linking = sel?.action === "Link PSN";
+  const linking = sel?.id === "link";
 
   const hero = posts[0] ?? null;
   const cards = posts.slice(1, 7);
@@ -208,28 +207,36 @@ export default function PlayStationTab({
 
       {/* ── selection line + launch, sitting where PS5 puts the tile label ── */}
       <div className="absolute" style={{ top: "28vmin", left: "13vmin", maxWidth: "48vmin" }}>
-        <div style={{ fontSize: "1.5vmin", color: err ? "#ff9b9b" : "rgba(255,255,255,0.72)", lineHeight: 1.5 }}>
-          {err ? `Launch failed — ${err}` : sel?.sub}
+        <div style={{ fontSize: "1.5vmin", color: "rgba(255,255,255,0.8)", lineHeight: 1.5 }}>
+          {sel?.sub}
         </div>
         {linking ? (
-          // Paste-in link, so the npsso never has to travel through a chat app.
-          <form className="flex items-center" style={{ gap: "1vmin", marginTop: "1.6vmin" }}
-            onSubmit={(e) => { e.preventDefault(); if (npsso.trim()) onLink(npsso.trim()); }}>
-            <input value={npsso} onChange={(e) => setNpsso(e.target.value)}
-              placeholder="paste npsso token" autoComplete="off" spellCheck={false}
-              style={{
-                width: "30vmin", padding: "1.1vmin 1.4vmin", borderRadius: "0.6vmin",
-                background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.22)",
-                color: "#eef3f9", fontSize: "1.5vmin", outline: "none",
-              }} />
-            <button type="submit" disabled={linkBusy || !npsso.trim()} style={{
-              padding: "1.1vmin 2.4vmin", borderRadius: "0.6vmin", border: "none",
-              background: npsso.trim() ? "#f2f5f9" : "rgba(255,255,255,0.14)",
-              color: npsso.trim() ? "#08111c" : "rgba(255,255,255,0.55)",
-              fontSize: "1.5vmin", fontWeight: 700, lineHeight: 1,
-              cursor: npsso.trim() ? "pointer" : "default",
-            }}>{linkBusy ? "Linking…" : "Link"}</button>
-            {linkErr && <span style={{ fontSize: "1.3vmin", color: "#ff9b9b", maxWidth: "26vmin" }}>{linkErr}</span>}
+          // Paste-in link, so the token never has to travel through a chat app. It is
+          // masked, and cleared from the page as soon as it's sent.
+          <form style={{ marginTop: "1.4vmin" }}
+            onSubmit={(e) => { e.preventDefault(); const t = npsso.trim(); if (t && !linkBusy) { setNpsso(""); onLink(t); } }}>
+            <ol style={{ margin: 0, paddingLeft: "2.2vmin", listStyle: "decimal", fontSize: "1.45vmin", lineHeight: 1.6, color: "rgba(255,255,255,0.85)" }}>
+              <li><a href="https://www.playstation.com/" target="_blank" rel="noreferrer" style={{ color: "#9cd0ff", textDecoration: "underline" }}>Sign in at playstation.com</a></li>
+              <li><a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noreferrer" style={{ color: "#9cd0ff", textDecoration: "underline" }}>Open Sony&apos;s token page</a> in the same browser</li>
+              <li>Copy what it shows and paste it here. Treat it like a password.</li>
+            </ol>
+            <div className="flex items-center" style={{ gap: "1vmin", marginTop: "1.2vmin" }}>
+              <input type="password" value={npsso} onChange={(e) => setNpsso(e.target.value)}
+                aria-label="PlayStation sign-in token" placeholder="Paste your token" autoComplete="off" spellCheck={false}
+                style={{
+                  width: "30vmin", padding: "1.1vmin 1.4vmin", borderRadius: "0.6vmin",
+                  background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.3)",
+                  color: "#eef3f9", fontSize: "1.5vmin",
+                }} />
+              <button type="submit" disabled={linkBusy || !npsso.trim()} style={{
+                padding: "1.1vmin 2.4vmin", borderRadius: "0.6vmin", border: "none",
+                background: npsso.trim() ? "#f2f5f9" : "rgba(255,255,255,0.14)",
+                color: npsso.trim() ? "#08111c" : "rgba(255,255,255,0.55)",
+                fontSize: "1.5vmin", fontWeight: 700, lineHeight: 1,
+                cursor: npsso.trim() ? "pointer" : "default",
+              }}>{linkBusy ? "Checking…" : "Link"}</button>
+            </div>
+            {linkErr && <div role="alert" style={{ marginTop: "0.8vmin", fontSize: "1.4vmin", color: "#ffb4b4" }}>{linkErr}</div>}
           </form>
         ) : (
         <>
@@ -264,7 +271,7 @@ export default function PlayStationTab({
       </div>
 
       {/* ── official news block ── */}
-      <div className="absolute" style={{ top: "40vmin", left: "13vmin", maxWidth: "50vmin" }}>
+      {!linking && <div className="absolute" style={{ top: "40vmin", left: "13vmin", maxWidth: "50vmin" }}>
         {hero ? (
           <>
             <div style={{ fontSize: "1.6vmin", color: "rgba(255,255,255,0.82)" }}>
@@ -280,7 +287,7 @@ export default function PlayStationTab({
             {newsErr ? `PlayStation news unavailable — ${newsErr}` : "Loading PlayStation news…"}
           </div>
         )}
-      </div>
+      </div>}
 
       </div>
 

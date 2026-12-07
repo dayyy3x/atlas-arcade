@@ -12,11 +12,8 @@
 // and copy the npsso value from the JSON.
 
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-
-const exec = promisify(execFile);
 
 const STORE = process.env.PSN_TOKEN_FILE || path.join(process.cwd(), ".psn.json");
 const CLIENT_ID = process.env.PSN_CLIENT_ID ?? "";
@@ -53,9 +50,17 @@ function write(s: Store) {
   writeFileSync(STORE, JSON.stringify(s, null, 2), { encoding: "utf8", mode: 0o600 });
 }
 
-export function setNpsso(npsso: string) {
+/** Save a new token, but only if Sony accepts it: a bad paste must not lose a working sign-in. */
+export async function linkNpsso(npsso: string): Promise<void> {
+  const before = read(), heldBefore = held.__psnHold;
+  held.__psnHold = null;   // the player asked, so really ask Sony
   // Start clean: keeping the old refresh token would stay signed in as the old account.
-  write({ npsso: npsso.trim() });
+  write({ npsso });
+  try { await accessToken(); }
+  catch (e) {
+    if (before.npsso) { write(before); held.__psnHold = heldBefore; } else unlinkPsn();
+    throw e;
+  }
 }
 /** Forget the PSN sign-in on this PC: the npsso and every token made from it. */
 export function unlinkPsn() {
@@ -65,11 +70,35 @@ export function isLinked(): boolean {
   return !!CLIENT_ID && !!read().npsso;
 }
 
-async function curl(args: string[]): Promise<string> {
-  const { stdout } = await exec("curl", ["-s", "-m", "25", ...args], {
-    maxBuffer: 16 * 1024 * 1024, timeout: 30_000,
+/**
+ * Everything goes to curl through stdin, never the command line: arguments are
+ * visible to other programs, and Node repeats them in its error messages. That
+ * would put the PSN token in the page and the logs whenever Sony can't be reached.
+ */
+function curl(args: string[]): Promise<string> {
+  const names: Record<string, string> = { "-H": "header", "-X": "request", "--data": "data" };
+  const q = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]/g, "")}"`;
+  const cfg: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "-i") cfg.push("include");
+    else if (names[args[i]]) { cfg.push(`${names[args[i]]} = ${q(args[i + 1])}`); i++; }
+    else cfg.push(`url = ${q(args[i])}`);
+  }
+  return new Promise((resolve, reject) => {
+    const child = execFile("curl", ["-s", "-m", "25", "-K", "-"], { maxBuffer: 16 * 1024 * 1024, timeout: 30_000, windowsHide: true },
+      (err, out) => (err ? reject(new Error("PlayStation Network couldn't be reached")) : resolve(out)));
+    child.stdin?.on("error", () => { /* reported by the callback above */ });
+    child.stdin?.end(cfg.join("\n") + "\n");
   });
-  return stdout;
+}
+
+// A token Sony turned down stays turned down. Asking again on every page load and poll
+// only earns a 429, so remember the answer. On globalThis: each route has its own module copy.
+const REJECTED_MS = 60 * 60_000, BUSY_MS = 15 * 60_000;
+const held = globalThis as unknown as { __psnHold?: { npsso: string; until: number; msg: string } | null };
+function hold(npsso: string, ms: number, msg: string): Error {
+  held.__psnHold = { npsso, until: Date.now() + ms, msg };
+  return new Error(msg);
 }
 
 /** npsso cookie → one-shot OAuth code (returned in the 302 Location). */
@@ -83,8 +112,9 @@ async function authCode(npsso: string): Promise<string> {
   const out = await curl(["-i", "-H", `Cookie: npsso=${npsso}`, url]);
   const m = out.match(/[?&]code=(v3\.[^\s&"']+)/);
   if (!m) {
-    const err = out.match(/[?&]error[^=]*=([^\s&"']+)/);
-    throw new Error(err ? `PSN rejected the npsso (${err[1]}) — it has probably expired` : "no auth code in PSN response");
+    if (/^HTTP\/\S+ 429/m.test(out)) throw hold(npsso, BUSY_MS, "PlayStation is limiting requests for this sign-in. Sign in again with a new token, or wait a while");
+    if (/[?&]error=login_required/.test(out)) throw hold(npsso, REJECTED_MS, "PlayStation rejected the sign-in token. It has probably expired");
+    throw new Error("PlayStation gave an unexpected answer");
   }
   return m[1];
 }
@@ -110,6 +140,8 @@ async function accessToken(): Promise<string> {
   const s = read();
   if (!s.npsso) throw new Error("not linked — no npsso token on this machine");
   if (s.accessToken && s.expiresAt && Date.now() < s.expiresAt) return s.accessToken;
+  const h = held.__psnHold;
+  if (h && h.npsso === s.npsso && Date.now() < h.until) throw new Error(h.msg);
 
   if (s.refreshToken) {
     try {
@@ -295,6 +327,8 @@ export interface PsnTrophyTitle {
   platform: string;
   progress: number;   // % of that game's trophies earned
   earned: PsnEarned;
+  /** How many the game has in total. */
+  defined: PsnEarned;
 }
 
 const earnedOf = (e: Record<string, unknown> | undefined): PsnEarned => ({
@@ -334,6 +368,7 @@ export async function trophyTitles(limit = 10): Promise<PsnTrophyTitle[]> {
     platform: String(t.trophyTitlePlatform ?? "PS"),
     progress: Number(t.progress ?? 0),
     earned: earnedOf(t.earnedTrophies as Record<string, unknown> | undefined),
+    defined: earnedOf(t.definedTrophies as Record<string, unknown> | undefined),
   }));
 }
 
