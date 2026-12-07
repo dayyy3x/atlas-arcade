@@ -14,6 +14,12 @@ import { libraryRoots, steamRoot } from "@/lib/steamLocal";
 
 export const dynamic = "force-dynamic";
 
+// Steam keeps a per-game "Running" flag in the registry; it flips once the game starts.
+const steamSaysRunning = (appid: string) => new Promise<boolean>((resolve) => {
+  execFile("reg", ["query", `HKCU\\Software\\Valve\\Steam\\Apps\\${appid}`, "/v", "Running"], { timeout: 4000, windowsHide: true },
+    (err, out) => resolve(!err && /Running\s+REG_DWORD\s+0x1\b/i.test(String(out))));
+});
+
 export async function POST(req: Request) {
   let appid = "";
   try {
@@ -46,5 +52,10 @@ export async function POST(req: Request) {
     console.error(`[arcade/launch] ${url} failed:`, launched.error);
     return Response.json({ ok: false, appid, url, error: launched.error }, { status: 500 });
   }
-  return Response.json({ ok: true, appid, url });
+  for (const end = Date.now() + 40_000; Date.now() < end;) {
+    if (await steamSaysRunning(appid)) return Response.json({ ok: true, state: "running", appid });
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  // Not a failure: Steam may be updating the game or asking a question.
+  return Response.json({ ok: true, state: "unconfirmed", appid });
 }

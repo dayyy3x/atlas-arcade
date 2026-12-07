@@ -304,7 +304,6 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const [xbMe, setXbMe] = useState<{ gamertag: string; gamerscore: number; gamerpic: string | null; friends: number; gamePass: boolean } | null>(null);
   const [xbCacheErr, setXbCacheErr] = useState<string | null>(null);
   const [xbBusy, setXbBusy] = useState(false);
-  const [xbErr, setXbErr] = useState<string | null>(null);
   const [xbDeep, setXbDeep] = useState(false);
   const [xbAch, setXbAch] = useState(0);
   const xbGamesRef = useRef<XboxGame[]>([]);
@@ -831,23 +830,27 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   // Xbox launch: installed titles start through the shell, everything else opens
   // its Store page — the route decides, and reports which one actually happened.
-  const launchXbox = useCallback((i: number) => {
-    const g = xbGamesRef.current[i];
-    if (!g || xbBusy) return;
-    setXbBusy(true); setXbErr(null);
+  const launchXboxGame = useCallback((g: XboxGame) => {
+    if (xbBusy) return;
+    setXbBusy(true);
     playSfx(g.installed ? "launch" : "select", "xbox"); duck(); rumble(0.4, 0.6, 160);
     // Only an installed title actually takes the machine — the Store page opens
-    // in a browser tab and Arcade keeps running behind it.
+    // in its own window and Arcade keeps running behind it.
     if (g.installed) handOff();
+    const fail = (msg: string) => {
+      handoffRef.current = false;
+      showPrompt({ kind: "fail", title: g.installed ? `${g.name} didn't start` : "The Store didn't open", msg, yes: { label: "Try again", run: () => launchXboxGame(g) } });
+    };
     fetch("/api/arcade/xbox", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: g.id }),
     })
       .then((r) => r.json())
-      .then((d) => { if (!d?.ok) setXbErr(d?.error || "Windows refused the launch"); })
-      .catch((e) => setXbErr(String(e?.message ?? e)))
+      .then((d) => { if (!d?.ok) fail(d?.error || "Windows refused it."); })
+      .catch(() => fail("Arcade's server didn't answer."))
       .finally(() => setXbBusy(false));
-  }, [xbBusy, duck, rumble, handOff]);
+  }, [xbBusy, duck, rumble, handOff, showPrompt]);
+  const launchXbox = useCallback((i: number) => { const g = xbGamesRef.current[i]; if (g) launchXboxGame(g); }, [launchXboxGame]);
 
   const selectPsTile = useCallback((i: number) => {
     const t = psTilesRef.current[i];
@@ -1190,8 +1193,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       body: JSON.stringify({ appid: g.appid }),
     })
       .then((r) => r.json())
-      .then((d) => { if (!d?.ok) throw new Error(d?.error || "Steam didn't accept the launch"); })
-      .then(() => { window.setTimeout(() => { if (launchRef.current === g.name) { launchRef.current = null; setLaunching(null); } }, 3200); })
+      .then((d) => { if (!d?.ok) throw new Error(d?.error || "Steam didn't accept the launch"); return d; })
+      .then((d) => {
+        const waiting = launchRef.current === g.name;
+        if (waiting) { launchRef.current = null; setLaunching(null); }
+        if (d.state !== "unconfirmed") return;
+        handoffRef.current = false;
+        if (waiting) showPrompt({ kind: "note", title: `${g.name} hasn't started yet`, msg: "Steam has it, but the game isn't running. Check Steam: it may be updating or asking you something." });
+      })
       .catch((e) => {
         launchRef.current = null; setLaunching(null);
         handoffRef.current = false;   // nothing took the screen, so Arcade keeps it
@@ -1588,7 +1597,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           userName={psnMe?.onlineId ?? "Not signed in"} avatar={psnMe?.avatar ?? null}
           plus={!!psnMe?.plus} signedIn={!!psnMe} clock={clock} />
       ) : active.key === "xbox" ? (
-        <XboxNxeTab games={xbGames} col={col} focused={row === 1} busy={xbBusy} err={xbErr} cacheErr={xbCacheErr}
+        <XboxNxeTab games={xbGames} col={col} focused={row === 1} busy={xbBusy} cacheErr={xbCacheErr}
           onFocus={(i) => { colRef.current = i; setCol(i); setRow(1); }}
           onSelect={(i) => { colRef.current = i; setCol(i); setRow(1); launchXbox(i); }}
           deep={xbDeep} ach={xbAch} onAch={(i) => { if (xbAchRef.current !== i || row !== 1) playSfx("nav", "xbox"); xbAchRef.current = i; setXbAch(i); setRow(1); }}
@@ -1680,7 +1689,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       {launching && (
         <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-[2vmin]" style={{ background: "rgba(10,10,11,0.93)" }}>
           <div className="h-[8vmin] w-[8vmin] animate-spin rounded-full border-[0.45vmin] border-white/12" style={{ borderTopColor: "#fafafa" }} />
-          <div className="text-[1.6vmin] text-[#a1a1aa]">{launchVia === "Steam" ? "Handing to Steam" : `Waiting for ${launchVia} to start the game`}</div>
+          <div className="text-[1.6vmin] text-[#a1a1aa]">{`Waiting for ${launchVia} to start the game`}</div>
           <div className="text-[3.6vmin] font-bold">{launching}</div>
           <div className="text-[1.4vmin] text-[#a1a1aa]">Ⓑ to hide this</div>
         </div>
