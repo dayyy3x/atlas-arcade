@@ -20,10 +20,11 @@ export async function POST(req: Request) {
   const ops: Record<string, (s: Shelf) => void> = {
     favorite: (s) => { s.favorites = put(s.favorites, key, on); },
     hide: (s) => { s.hidden = put(s.hidden, key, on); },
+    "clear-history": (s) => { s.history = []; },
   };
   const op = String(b.op ?? "");
   if (!Object.hasOwn(ops, op)) return Response.json({ ok: false, error: "unknown change" }, { status: 400 });
-  if (!KEY.test(key)) return Response.json({ ok: false, error: "unknown game" }, { status: 400 });
+  if (op !== "clear-history" && !KEY.test(key)) return Response.json({ ok: false, error: "unknown game" }, { status: 400 });
   try { return Response.json({ ok: true, ...editShelf(ops[op]) }); }
   catch (e) { return fail(e); }
 }
