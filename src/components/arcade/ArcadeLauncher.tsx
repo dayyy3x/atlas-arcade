@@ -18,6 +18,7 @@ import SwitchTab, { type SwitchGame } from "./SwitchTab";
 import Ps3XmbTab, { type Ps3Game } from "./Ps3XmbTab";
 import StoreTab from "./StoreTab";
 import StoreDetail from "./StoreDetail";
+import TrophyView, { type TrophyApi } from "./TrophyView";
 import type { StoreRow, StoreItem } from "@/lib/arcadeStore";
 import PsBootIntro from "./PsBootIntro";
 import SwitchBootIntro from "./SwitchBootIntro";
@@ -126,6 +127,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const [health, setHealth] = useState(false);
   const healthRef = useRef(false);
   const healthApi = useRef<HealthApi | null>(null);
+  const [trophies, setTrophies] = useState(false);
+  const trophiesRef = useRef(false);
+  const trophyApi = useRef<TrophyApi | null>(null);
+  const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
   const openHealth = useCallback((on: boolean) => { healthRef.current = on; setHealth(on); }, []);
   const [showProfile, setShowProfile] = useState(false);
   const [profile, setProfile] = useState<FullProfile | null>(null);
@@ -518,6 +523,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       id: "library", name: "Game Library", mark: "library" as const, ready: true, action: "▶ Open library",
       sub: psnErr ? `${psnGames.length} titles from the last time PlayStation answered.` : `All ${psnGames.length} titles on your account.`,
     }] : []),
+    ...(psnLinked && !psnErr ? [{ id: "trophies", name: "Trophies", glyph: "🏆", ready: true, action: "▶ See trophies", sub: "Your level and progress in each game." }] : []),
     // Not linked and "linked, but Sony said no" are different problems, so they read differently.
     ...(psnLinked === false || psnErr ? [{
       id: "link", name: psnLinked === false ? "Link PlayStation" : "Sign in again", glyph: "🔑", ready: true, action: "Link",
@@ -852,6 +858,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     const t = psTilesRef.current[i];
     if (!t?.ready) { playSfx("blocked"); return; }
     if (t.id === "psremote") { launchRemotePlay(); return; }
+    if (t.id === "trophies") { playSfx("select"); openTrophies(true); return; }
     if (t.id === "link") { document.querySelector<HTMLInputElement>("#arcade-root input[type=password]")?.focus(); return; }
     if (t.id === "library") {
       playSfx("select");
@@ -861,7 +868,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     }
     playSfx("select");
     if (t.url) window.open(t.url, "_blank", "noopener");
-  }, [launchRemotePlay]);
+  }, [launchRemotePlay, openTrophies]);
 
   const toggleCc = useCallback((on?: boolean) => {
     const next = on ?? !ccRef.current;
@@ -936,7 +943,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // tab there's no page to turn, so they fall back to walking the rail.
   const shoulder = useCallback((dir: 1 | -1) => {
     if (introRef.current) { endIntro(); return; }
-    if (promptRef.current || healthRef.current) return;
+    if (promptRef.current || healthRef.current || trophiesRef.current) return;
     const k = TABS[tabRef.current].key;
     if (k === "playstation") {
       const to = dir > 0;
@@ -979,6 +986,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       if (dx) healthApi.current?.move(dx > 0 ? 1 : -1); else if (dy) healthApi.current?.scroll(dy > 0 ? 1 : -1);
       return;
     }
+    if (trophiesRef.current) { if (dy) trophyApi.current?.move(dy); return; }
     if (storeDetailRef.current) return;   // detail overlay owns input
     if (launchRef.current !== null || profileRef.current) return;
     // Full-library overlay owns the pad while open — grid nav, 6 across.
@@ -1224,6 +1232,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { answerPrompt(); return; }
     if (healthRef.current) { healthApi.current?.select(); return; }
+    if (trophiesRef.current) { trophyApi.current?.select(); return; }
     if (storeDetailRef.current) return;   // detail overlay handles its own actions
     if (homeLibRef.current) {
       const g = libRef.current[homeLibFocusRef.current];
@@ -1315,6 +1324,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { showPrompt(null); playSfx("back", "arcade"); return; }
     if (healthRef.current) { openHealth(false); playSfx("back", "arcade"); return; }
+    if (trophiesRef.current) { openTrophies(false); playSfx("back"); return; }
     if (storeDetailRef.current) { setStoreDetail(null); playSfx("back", "arcade"); return; }
     // Was psSfx(), so Ⓑ only spoke on the PlayStation tab and every other skin
     // backed out in silence. Each tab now backs out in its own voice.
@@ -1327,7 +1337,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
     goHome();
-  }, [goHome, bankFor, endIntro, showPrompt, openHealth]);
+  }, [goHome, bankFor, endIntro, showPrompt, openHealth, openTrophies]);
 
   useEffect(() => {
     let raf = 0;
