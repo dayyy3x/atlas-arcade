@@ -1450,7 +1450,12 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       else if (k === "Enter" || k === " ") { e.preventDefault(); select(); }
       else if (k === "Escape" || k === "Backspace") { e.preventDefault(); back(); }
       else if (k === "m" && allRef.current) allApi.current?.menu();
-      else if (k === "/") { e.preventDefault(); if (!promptRef.current && !healthRef.current) openAll(true); }
+      else if (k === "/") {
+        e.preventDefault();
+        if (promptRef.current || healthRef.current || ccRef.current || trophiesRef.current || storeDetailRef.current) return;
+        // In the Store, search the stores; anywhere else, search the games you have.
+        if (TABS[tabRef.current].key === "store" && !allRef.current) storeTabApi.current?.search(); else openAll(true);
+      }
       else if (k === "c" && !e.ctrlKey && !e.metaKey) toggleCc();
       else if (k === "]" || k === "e") shoulder(1);
       else if (k === "[" || k === "q") shoulder(-1);

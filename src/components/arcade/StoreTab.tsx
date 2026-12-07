@@ -19,6 +19,7 @@ export interface StoreTabApi {
   back: () => boolean;
   /** L1/R1: jump between sections. */
   section: (dir: 1 | -1) => void;
+  search: () => void;
 }
 
 const GOLD = "#f5c542", GREEN = "#8ee0a6", T2 = "#b4b8c4", LINE = "rgba(255,255,255,0.13)";
@@ -29,13 +30,19 @@ const TINT: Record<Platform, string> = { steam: "#66c0f4", playstation: "#7ea3ff
 const PLATFORMS: Platform[] = ["steam", "playstation", "xbox"];
 const ROTATE_MS = 7000, IDLE_MS = 3000, COLS = 5;
 
+type Filter = "all" | "deals" | "new" | "installed" | "wishlist";
+const FILTERS: { id: Filter; label: string; empty: string }[] = [
+  { id: "all", label: "All games", empty: "The stores haven't answered yet." },
+  { id: "deals", label: "Deals", empty: "No deals in this list right now." },
+  { id: "new", label: "New releases", empty: "No new releases in this list right now." },
+  { id: "installed", label: "Installed", empty: "None of the games shown today are installed here." },
+];
 interface View {
   title: string;
   /** One list from the feed, by key. */
   row?: string;
   platform?: Platform;
-  deals?: boolean;
-  fresh?: boolean;
+  filter: Filter;
 }
 type Zone = "art" | "hero" | "deals" | "moving" | "platforms" | "fresh" | "bar" | "grid";
 
@@ -61,7 +68,7 @@ function StoreStyles() {
       .st { --ring: ${GOLD}; }
       .st button { cursor: pointer; text-align: left; }
       .st-panel { background: rgba(22,25,34,.92); border: 1px solid ${LINE}; border-radius: 1.6vmin; }
-      .st-row { display: flex; width: 100%; align-items: center; gap: 1.4vmin; padding: 1vmin; border-radius: 1vmin; border: 2px solid transparent; transition: background .18s ease, border-color .18s ease; }
+      .st-row { display: flex; width: 100%; align-items: center; gap: 1.4vmin; padding: 0.7vmin 1vmin; border-radius: 1vmin; border: 2px solid transparent; transition: background .18s ease, border-color .18s ease; }
       .st-tile { border: 2px solid ${LINE}; border-radius: 1.2vmin; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
       .st-row:hover { background: rgba(255,255,255,.07); }
       .st-tile:hover { transform: translateY(-2px); border-color: var(--ring); }
@@ -114,6 +121,21 @@ export default function StoreTab({
   const [view, setView] = useState<View | null>(null);
   const [at, setAt] = useState<{ zone: Zone; i: number }>({ zone: "hero", i: 0 });
   const cameFrom = useRef(at);
+  const [query, setQuery] = useState("");
+  const searchBox = useRef<HTMLInputElement | null>(null);
+  const [found, setFound] = useState<{ q: string; items: StoreItem[]; failed: boolean } | null>(null);
+  const q = query.trim();
+  // Past the lists on this page, Steam can be searched in full.
+  useEffect(() => {
+    if (q.length < 2) return;
+    const stop = new AbortController();
+    const t = window.setTimeout(() => {
+      fetch(`/api/arcade/store/search?q=${encodeURIComponent(q)}`, { cache: "no-store", signal: stop.signal }).then((r) => r.json())
+        .then((d) => setFound({ q, items: d?.items ?? [], failed: !d?.ok }))
+        .catch((e) => { if (e?.name !== "AbortError") setFound({ q, items: [], failed: true }); });
+    }, 350);
+    return () => { window.clearTimeout(t); stop.abort(); };
+  }, [q]);
 
   // ── the featured game's own description ──
   const [about, setAbout] = useState<Record<string, string>>({});
@@ -131,13 +153,14 @@ export default function StoreTab({
   const touched = useRef(0), turned = useRef(0), over = useRef(false);
   const touch = useCallback(() => { touched.current = Date.now(); }, []);
   const turn = useCallback((d: number) => { turned.current = Date.now(); setSpot((s) => (s + d + featured.length) % Math.max(1, featured.length)); }, [featured.length]);
-  const still = paused || !!view || featured.length < 2;
+  const still = paused || !!view || !!q || featured.length < 2;
   useEffect(() => {
     if (still || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     turned.current = Date.now();
     const t = window.setInterval(() => {
       const now = Date.now();
       if (over.current || !document.hasFocus() || now - touched.current < IDLE_MS || now - turned.current < ROTATE_MS) return;
+      if (document.activeElement === searchBox.current) return;
       turn(1);
     }, 500);
     return () => window.clearInterval(t);
@@ -145,17 +168,25 @@ export default function StoreTab({
 
   // ── the full grid behind any list ──
   const listed = useMemo(() => {
-    if (!view) return [];
+    if (!view && !q) return [];
+    const filter = view?.filter ?? "all";
     let items = view?.row ? rows.find((r) => r.key === view.row)?.items ?? [] : all;
-    if (view.deals) items = deals;
-    if (view.fresh) items = news;
+    if (filter === "deals") items = deals;
+    if (filter === "new") items = news;
+    if (filter === "installed") items = all.filter((i) => isInstalled(i.id));
     if (view?.platform) items = items.filter((i) => i.platform === view.platform);
+    if (q) {
+      const words = q.toLowerCase().split(/\s+/);
+      items = items.filter((i) => { const hay = `${i.name} ${NAME[i.platform]}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+      if (filter === "all" && !view?.row && (!view?.platform || view.platform === "steam") && found?.q === q) items = uniq([...items, ...found.items]);
+    }
     return items;
-  }, [view, rows, all, deals, news]);
-  const browsing = !!view;
+  }, [view, q, rows, all, deals, news, isInstalled, found]);
+  const browsing = !!view || !!q;
 
   const open = (v: View) => { touch(); if (!browsing) cameFrom.current = at; setView(v); setAt({ zone: "grid", i: 0 }); };
   const leave = () => {
+    setQuery(""); searchBox.current?.blur();
     setView(null); setAt(cameFrom.current); touch();
   };
 
@@ -165,11 +196,18 @@ export default function StoreTab({
     hero: hero ? [
       () => onOpen(hero),
     ] : [],
-    deals: [...topDeals.map((d) => () => onOpen(d)), () => open({ title: "Deals", deals: true })],
-    moving: moving.map((m) => () => open({ title: m.label, row: m.key })),
-    platforms: PLATFORMS.map((p) => () => open({ title: NAME[p], platform: p })),
-    fresh: [...freshRow.map((d) => () => onOpen(d)), () => open({ title: "New releases", fresh: true })],
-    bar: [leave],
+    deals: [...topDeals.map((d) => () => onOpen(d)), () => open({ title: "Deals", filter: "deals" })],
+    moving: moving.map((m) => () => open({ title: m.label, row: m.key, filter: "all" })),
+    platforms: PLATFORMS.map((p) => () => open({ title: NAME[p], platform: p, filter: "all" })),
+    fresh: [...freshRow.map((d) => () => onOpen(d)), () => open({ title: "New releases", filter: "new" })],
+    bar: [
+      leave,
+      ...FILTERS.map((f) => () => setView({ title: f.label, platform: view?.platform, filter: f.id })),
+      ...PLATFORMS.map((p) => () => {
+        const filter = view?.filter ?? "all", on = view?.platform === p;
+        setView({ title: on || filter !== "all" ? FILTERS.find((f) => f.id === filter)!.label : NAME[p], filter, platform: on ? undefined : p });
+      }),
+    ],
     grid: listed.map((d) => () => onOpen(d)),
   };
   const last = (z: Zone) => Math.max(0, acts[z].length - 1);
@@ -191,6 +229,7 @@ export default function StoreTab({
             if (dy > 0) go("grid");
             else if (dx < 0 && i === 0) return false;
             else if (dx) go("bar", i + dx);
+            else searchBox.current?.focus();
             return true;
           case "grid":
             if (dy < 0 && i < COLS) go("bar");
@@ -201,6 +240,7 @@ export default function StoreTab({
           case "art":
             if (dx) turn(dx);
             else if (dy > 0) go("hero");
+            else searchBox.current?.focus();
             return true;
           case "hero":
             if (dy < 0) go("art");
@@ -241,6 +281,7 @@ export default function StoreTab({
         const n = order.indexOf(zone === "art" ? "hero" : zone);
         go(order[(n + d + order.length) % order.length]);
       },
+      search: () => { touch(); searchBox.current?.focus(); },
     };
     return () => { apiRef.current = null; };
   });
@@ -266,8 +307,16 @@ export default function StoreTab({
           <div style={{ fontSize: "1.4vmin", fontWeight: 700, color: GOLD }}>Steam, PlayStation and Xbox</div>
           <div style={{ ...DISPLAY, fontSize: "5.4vmin", fontWeight: 700, marginTop: "0.5vmin" }}>Store</div>
         </div>
-        <div className="ml-auto flex items-center" style={{ gap: "1.8vmin" }}>
+        <div className="flex items-center" style={{ gap: "1.8vmin", marginLeft: "auto" }}>
           <Tell f={fresh} now={fresh?.at ?? 0} />
+          <input ref={searchBox} type="search" value={query} aria-label="Search the stores" placeholder="Search the stores" spellCheck={false}
+            onFocus={() => { if (!browsing) cameFrom.current = at; }}
+            onChange={(e) => { touch(); setQuery(e.target.value); setAt({ zone: "grid", i: 0 }); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); searchBox.current?.blur(); if (browsing) setAt({ zone: "grid", i: 0 }); }
+              else if (e.key === "Escape") { e.preventDefault(); if (query) setQuery(""); searchBox.current?.blur(); }
+            }}
+            style={{ width: "34vmin", padding: "1.1vmin 1.8vmin", borderRadius: "999px", fontSize: "1.6vmin", color: "#fff", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.3)" }} />
           <span style={{ fontSize: "1.8vmin", color: T2, fontVariantNumeric: "tabular-nums" }}>{clock}</span>
         </div>
       </div>
@@ -276,13 +325,28 @@ export default function StoreTab({
         <>
           <div className="flex flex-none flex-wrap items-center" style={{ gap: "1vmin" }}>
             <button type="button" className="st-btn" data-f={F("bar", 0)} onClick={run("bar", 0)} style={{ background: "rgba(255,255,255,0.1)" }}>‹ Store front</button>
+            {FILTERS.map((f, n) => {
+              const on = (view?.filter ?? "all") === f.id && !view?.row;
+              return <button key={f.id} type="button" className="st-btn" aria-pressed={on} data-f={F("bar", 1 + n)} onClick={run("bar", 1 + n)} style={{ background: on ? "#3a3014" : "rgba(255,255,255,0.06)", color: on ? GOLD : "#fff" }}>{f.label}</button>;
+            })}
+            {PLATFORMS.map((p, n) => {
+              const on = view?.platform === p, k = 1 + FILTERS.length + n;
+              return <button key={p} type="button" className="st-btn" aria-pressed={on} data-f={F("bar", k)} onClick={run("bar", k)} style={{ background: on ? TINT[p] : "rgba(255,255,255,0.06)", color: on ? "#0b0b0d" : TINT[p] }}>{NAME[p]}</button>;
+            })}
           </div>
           <div className="flex flex-none items-baseline" style={{ gap: "1.4vmin" }}>
-            {head(view!.title)}
+            {head(q ? `Results for ${q}` : view!.title)}
             <span role="status" style={{ fontSize: "1.6vmin", color: T2 }}>{listed.length} {listed.length === 1 ? "game" : "games"}</span>
+            {q && found?.q === q && found.failed && <span role="alert" style={{ fontSize: "1.6vmin", color: GOLD }}>Steam search didn&apos;t answer, so these are only from today&apos;s lists.</span>}
           </div>
           <div className="st-scroll flex-1" style={{ minHeight: 0, padding: "0.5vmin" }}>
-            {!listed.length && <div style={{ fontSize: "1.9vmin", color: T2, padding: "3vmin 0" }}>That store isn&apos;t answering right now.</div>}
+            {!listed.length && (
+              <div style={{ fontSize: "1.9vmin", color: T2, padding: "3vmin 0" }}>
+                {q ? (q.length >= 2 && found?.q !== q ? "Searching…" : `Nothing matches "${q}". Try a shorter name or All games.`)
+                  : view?.platform && !all.some((x) => x.platform === view.platform) ? `${NAME[view.platform]} isn't answering right now.`
+                    : FILTERS.find((f) => f.id === view?.filter)?.empty}
+              </div>
+            )}
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: "1.6vmin" }}>
               {listed.map((d, n) => (
                 <button key={d.id} type="button" className="st-tile overflow-hidden" data-f={F("grid", n)} onClick={run("grid", n)} style={{ ["--ring" as string]: TINT[d.platform], background: "#171a22" }}>
@@ -319,7 +383,7 @@ export default function StoreTab({
                 </div>
                 <div className="flex items-center" style={{ gap: "1.2vmin", marginTop: "1.8vmin" }}>
                   <button type="button" className="st-btn st-main" data-f={F("hero", 0)} onClick={run("hero", 0)}>View details</button>
-                  <span className="ml-auto flex" style={{ gap: "0.2vmin" }}>
+                  <span className="flex" style={{ gap: "0.2vmin", marginLeft: "auto" }}>
                     {featured.map((f, n) => (
                       <button key={f.id} type="button" aria-label={`Show ${f.name}`} aria-current={f.id === hero.id} onClick={() => { touch(); turned.current = Date.now(); setSpot(n); }} style={{ padding: "1vmin 0.5vmin" }}>
                         <span className="block" style={{ width: f.id === hero.id ? "2.4vmin" : "0.9vmin", height: "0.9vmin", borderRadius: "999px", background: f.id === hero.id ? "#fff" : "rgba(255,255,255,0.45)" }} />
@@ -331,7 +395,7 @@ export default function StoreTab({
             </section>
 
             <div className="flex flex-none flex-col" style={{ width: "48vmin", gap: "1.8vmin" }}>
-              <section aria-label="Top deals" className="st-panel st-scroll" style={{ flex: "1.45 1 0%", minHeight: 0, padding: "2vmin 1.6vmin 1.2vmin" }}>
+              <section aria-label="Top deals" className="st-panel st-scroll" style={{ flex: "1.6 1 0%", minHeight: 0, padding: "1.6vmin 1.6vmin 0.8vmin" }}>
                 <div className="flex items-center justify-between" style={{ padding: "0 1vmin 0.8vmin" }}>
                   {head("Top deals")}
                   <button type="button" className="st-link" data-f={F("deals", topDeals.length)} onClick={run("deals", topDeals.length)}>See all {deals.length}</button>
@@ -348,7 +412,7 @@ export default function StoreTab({
                   </button>
                 ))}
               </section>
-              <section aria-label="What's moving" className="st-panel st-scroll" style={{ flex: "1 1 0%", minHeight: 0, padding: "2vmin 1.6vmin 1.2vmin" }}>
+              <section aria-label="What's moving" className="st-panel st-scroll" style={{ flex: "1 1 0%", minHeight: 0, padding: "1.6vmin 1.6vmin 0.8vmin" }}>
                 <div style={{ padding: "0 1vmin 0.8vmin" }}>{head("What's moving")}</div>
                 {moving.map((m, n) => (
                   <button key={m.key} type="button" className="st-row" data-f={F("moving", n)} onClick={run("moving", n)}>

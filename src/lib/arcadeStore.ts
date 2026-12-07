@@ -82,6 +82,31 @@ async function steamRows(): Promise<StoreRow[]> {
   return rows;
 }
 
+const searched = new Map<string, { at: number; items: StoreItem[] }>();
+/** Steam's public store search. Remembered briefly so typing back and forth doesn't repeat it. */
+export async function searchSteam(q: string): Promise<StoreItem[]> {
+  const key = q.toLowerCase(), hit = searched.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.items;
+  const r = await timedFetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&cc=us&l=en`, {}, 8000);
+  if (!r.ok) throw new Error(`Steam search answered ${r.status}`);
+  const j = (await r.json()) as { items?: { type?: string; id: number; name: string; tiny_image?: string; price?: { initial?: number; final?: number } }[] };
+  const items = (j.items ?? []).filter((x) => x.type === "app" && x.name).map((x): StoreItem => {
+    const was = x.price?.initial ?? 0, now = x.price?.final ?? 0, off = was > now;
+    return {
+      id: `steam:${x.id}`, platform: "steam", name: x.name,
+      art: `https://cdn.cloudflare.steamstatic.com/steam/apps/${x.id}/header.jpg`,
+      // No price can mean free, unreleased or not sold here, so it isn't called free.
+      price: x.price ? money(now) : "",
+      origPrice: off ? money(was) : undefined,
+      discount: off ? Math.round((1 - now / was) * 100) : undefined,
+      url: `https://store.steampowered.com/app/${x.id}`,
+    };
+  });
+  if (searched.size > 100) searched.clear();
+  searched.set(key, { at: Date.now(), items });
+  return items;
+}
+
 // ── PlayStation ──────────────────────────────────────────────────────
 interface PsProduct {
   __typename?: string; id?: string; name?: string; storeDisplayClassification?: string;
