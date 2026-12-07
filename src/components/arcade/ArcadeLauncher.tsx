@@ -139,7 +139,6 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // External (non-Steam) app handoff — PS Remote Play.
   const [psRemote, setPsRemote] = useState<boolean | null>(null);   // null = unknown
   const [psRemoteBusy, setPsRemoteBusy] = useState(false);
-  const [psRemoteErr, setPsRemoteErr] = useState<string | null>(null);
   const [powering, setPowering] = useState(false);
   const [powerResult, setPowerResult] = useState<PowerResult | null>(null);
   const [psLib, setPsLib] = useState(false);
@@ -280,9 +279,9 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     const all = (d?.games ?? []) as { id: string; name: string; image: string | null; platform: string; minutes: number | null; lastPlayed: string | null; conceptId: string | null; kind: string }[];
     setPsnRaw(all);
     const toTile = (g: (typeof all)[number]): PsTile => ({
-      id: `psn:${g.id}`, name: g.name, art: g.image, ready: false,
-      action: "On your PS5",
-      sub: `${g.platform}${g.minutes ? ` · ${Math.round(g.minutes / 60)} hrs played` : ""} — launch it by starting Remote Play.`,
+      id: `psn:${g.id}`, name: g.name, art: g.image, ready: true,
+      action: "Open Remote Play",
+      sub: `${g.platform}${g.minutes ? ` · ${Math.round(g.minutes / 60)} hrs played` : ""}. This opens Remote Play, then you start it on your PS5.`,
     });
     setPsnGames(all.filter((g) => g.kind !== "app").map(toTile));
     setPsnApps(all.filter((g) => g.kind === "app").map(toTile));
@@ -511,9 +510,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     id: "psremote", name: "PS Remote Play", glyph: "🎮",
     sub: psRemote === false
       ? "Sony's app isn't installed on this PC."
-      : psRemoteErr
-        ? `Last try failed: ${psRemoteErr}`
-        : "Stream the PS5 to this machine. Opens in Sony's own window.",
+      : "Stream the PS5 to this machine. Opens in Sony's own window.",
     ready: psRemote !== false,
     action: psRemoteBusy ? "Starting…" : "▶ Start streaming",
   };
@@ -810,29 +807,27 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // Hand off to PS Remote Play. It's a native app that owns its own window —
   // it cannot render inside this page — so we launch it and report honestly
   // whether Windows actually started it.
-  const launchApp = useCallback((id: string) => {
-    playSfx("select");
-    fetch("/api/arcade/apps", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ app: id }),
-    }).then((r) => r.json())
-      .then((d) => { if (!d?.ok) setPsRemoteErr(d?.error || `could not start ${id}`); })
-      .catch((e) => setPsRemoteErr(String(e?.message ?? e)));
-  }, []);
-
   const launchRemotePlay = useCallback(() => {
-    if (psRemote === false || psRemoteBusy) return;
-    setPsRemoteBusy(true); setPsRemoteErr(null); playSfx("launch"); duck(); rumble(0.4, 0.6, 160);
+    if (psRemoteBusy) return;
+    if (psRemote === false) { playSfx("blocked"); showPrompt({ kind: "note", title: "Remote Play isn't installed", msg: "Install PS Remote Play from PlayStation's website, then try again." }); return; }
+    setPsRemoteBusy(true); playSfx("launch"); duck(); rumble(0.4, 0.6, 160);
     handOff();
+    const fail = (msg: string) => {
+      handoffRef.current = false;
+      showPrompt({ kind: "fail", title: "Remote Play didn't open", msg, yes: { label: "Try again", run: () => launchRemotePlay() } });
+    };
     fetch("/api/arcade/apps", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ app: "psremote" }),
     })
       .then((r) => r.json())
-      .then((d) => { if (!d?.ok) setPsRemoteErr(d?.error || "could not start PS Remote Play"); })
-      .catch((e) => setPsRemoteErr(String(e?.message || e)))
+      .then((d) => {
+        if (!d?.ok) fail(d?.error || "It didn't start.");
+        else if (d.state === "starting") { handoffRef.current = false; showPrompt({ kind: "note", title: "Remote Play is still starting", msg: "Its window should appear soon." }); }
+      })
+      .catch(() => fail("Arcade's server didn't answer."))
       .finally(() => setPsRemoteBusy(false));
-  }, [psRemote, psRemoteBusy, duck, rumble, handOff]);
+  }, [psRemote, psRemoteBusy, duck, rumble, handOff, showPrompt]);
 
   // Xbox launch: installed titles start through the shell, everything else opens
   // its Store page — the route decides, and reports which one actually happened.
@@ -857,7 +852,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const selectPsTile = useCallback((i: number) => {
     const t = psTilesRef.current[i];
     if (!t?.ready) { playSfx("blocked"); return; }
-    if (t.id === "psremote") { launchRemotePlay(); return; }
+    if (t.id === "psremote" || t.id.startsWith("psn:")) { launchRemotePlay(); return; }
     if (t.id === "trophies") { playSfx("select"); openTrophies(true); return; }
     if (t.id === "link") { document.querySelector<HTMLInputElement>("#arcade-root input[type=password]")?.focus(); return; }
     if (t.id === "library") {
