@@ -15,6 +15,7 @@ export interface AnyGame {
   /** What choosing it does, when that isn't simply starting the game. */
   note: string | null;
   favorite: boolean;
+  hidden: boolean;
   run: () => void;
 }
 
@@ -33,16 +34,19 @@ type Filter = "all" | "favorites" | "ready" | "blocked" | "hidden";
 const FILTERS: { id: Filter; label: string; empty: string }[] = [
   { id: "all", label: "All", empty: "No games found yet." },
   { id: "favorites", label: "Favorites", empty: "No favorites yet. Open a game's menu to add one." },
+  { id: "hidden", label: "Hidden", empty: "No hidden games." },
 ];
 
 export default function AllGames({
   apiRef, games, onClose,
   onFavorite,
+  onHide,
 }: {
   apiRef: RefObject<AllGamesApi | null>;
   games: AnyGame[];
   onClose: () => void;
   onFavorite: (g: AnyGame, on: boolean) => void;
+  onHide: (g: AnyGame, on: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<"bar" | "grid">("grid");
@@ -57,6 +61,7 @@ export default function AllGames({
   const shown = useMemo(() => {
     const words = fold(query).split(/\s+/).filter(Boolean);
     return games.filter((g) => {
+      if (g.hidden !== (filter === "hidden")) return false;
       if (filter === "favorites" && !g.favorite) return false;
       const hay = fold(`${g.name} ${g.platform}`);
       return words.every((w) => hay.includes(w));
@@ -74,6 +79,7 @@ export default function AllGames({
   const choices = menuGame ? [
     { id: "play", label: menuGame.note ?? "Play", run: () => { closeMenu(); menuGame.run(); } },
     { id: "fav", label: menuGame.favorite ? "Remove from favorites" : "Add to favorites", run: () => { onFavorite(menuGame, !menuGame.favorite); closeMenu(); } },
+    { id: "hide", label: menuGame.hidden ? "Show this game again" : "Hide this game", run: () => { onHide(menuGame, !menuGame.hidden); closeMenu(); } },
     { id: "cancel", label: "Cancel", run: closeMenu },
   ] : [];
 

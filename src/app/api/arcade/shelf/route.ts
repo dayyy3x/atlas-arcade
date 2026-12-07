@@ -19,6 +19,7 @@ export async function POST(req: Request) {
   const key = String(b.key ?? ""), on = b.on === true;
   const ops: Record<string, (s: Shelf) => void> = {
     favorite: (s) => { s.favorites = put(s.favorites, key, on); },
+    hide: (s) => { s.hidden = put(s.hidden, key, on); },
   };
   const op = String(b.op ?? "");
   if (!Object.hasOwn(ops, op)) return Response.json({ ok: false, error: "unknown change" }, { status: 400 });

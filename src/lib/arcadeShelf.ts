@@ -9,6 +9,7 @@ const FILE = process.env.ARCADE_DATA_FILE || join(process.cwd(), ".arcade-librar
 
 export interface Shelf {
   favorites: string[];
+  hidden: string[];
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -22,6 +23,7 @@ export function readShelf(): Shelf {
   }
   return {
     favorites: strings(j.favorites),
+    hidden: strings(j.hidden),
   };
 }
 
