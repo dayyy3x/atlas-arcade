@@ -13,6 +13,14 @@ export default function Arcade() {
   const bedRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => { setMounted(true); }, []);
+  // A site-wide favicon.ico outranks a page's own icon in some browsers, so while Arcade
+  // is open that link points at Arcade's logo. It goes back when you leave.
+  useEffect(() => {
+    const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')].filter((l) => l.href.includes("/favicon.ico"));
+    const before = links.map((l) => [l.href, l.type] as const);
+    for (const l of links) { l.type = "image/png"; l.href = "/arcade/brand/icon-64.png"; }
+    return () => links.forEach((l, i) => { [l.href, l.type] = before[i]; });
+  }, []);
   useEffect(() => {
     if (!mounted) return;
     const bed = new Audio("/arcade/music/arcade-bg.mp3");
