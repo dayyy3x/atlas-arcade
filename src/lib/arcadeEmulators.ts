@@ -10,7 +10,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export type EmuId = "ryujinx" | "cemu" | "duckstation" | "pcsx2" | "rpcs3";
 
@@ -139,7 +139,8 @@ public class Fg{
  }
 }
 "@
-Start-Process -FilePath $env:ARCADE_EXE -ArgumentList $env:ARCADE_ARGS
+if($env:ARCADE_ARGS){ Start-Process -FilePath $env:ARCADE_EXE -ArgumentList $env:ARCADE_ARGS }
+elseif(-not (Mine).Count){ Start-Process -FilePath $env:ARCADE_EXE }
 $seen=@{}; $up=$false; $gone=0; $front=0; $last=[IntPtr]::Zero
 $end=(Get-Date).AddMilliseconds(${WATCH_MS})
 while((Get-Date) -lt $end){
@@ -152,6 +153,7 @@ while((Get-Date) -lt $end){
  }
  $w=$m | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
  if($w){
+  if(-not $seen['UP']){ $seen['UP']=$true; [Console]::Out.WriteLine('UP') }
   # A new window (the game's own, opened after the emulator's list) earns its own turns in front.
   if($w.MainWindowHandle -ne $last){ $last=$w.MainWindowHandle; $front=0 }
   if($front -lt 8){ [Fg]::Front($last); $front++ }
@@ -160,24 +162,54 @@ while((Get-Date) -lt $end){
 if(-not $up){ [Console]::Out.WriteLine('GONE') }
 `;
 
-function envFor(emu: Emu, args = ""): NodeJS.ProcessEnv {
+type Target = Pick<Emu, "exe" | "proc">;
+const targetOf = (exe: string): Target => ({ exe, proc: basename(exe).replace(/\.exe$/i, "") });
+
+function envFor(emu: Target, args = ""): NodeJS.ProcessEnv {
   return { ...process.env, ARCADE_EXE: emu.exe, ARCADE_PROC: emu.proc, ARCADE_ARGS: args };
 }
 
-export function isRunning(id: EmuId): Promise<boolean> {
+function countRunning(t: Target): Promise<number> {
   return new Promise((resolve, reject) => {
     execFile("powershell", psArgs(`${FIND}\n[Console]::Out.WriteLine((Mine).Count)`),
-      { env: envFor(EMUS[id]), timeout: 15_000, windowsHide: true },
-      (err, out) => (err ? reject(err) : resolve(Number(String(out).trim()) > 0)));
+      { env: envFor(t), timeout: 15_000, windowsHide: true },
+      (err, out) => (err ? reject(err) : resolve(Number(String(out).trim()) || 0)));
+  });
+}
+function stop(t: Target): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile("powershell", psArgs(STOP), { env: envFor(t), timeout: 30_000, windowsHide: true },
+      (err, out) => resolve(!err && Number(String(out).trim()) === 0));
+  });
+}
+export const isRunning = async (id: EmuId) => (await countRunning(EMUS[id])) > 0;
+/** Close this emulator. Resolves false if it is somehow still running. */
+export const stopEmu = (id: EmuId) => stop(EMUS[id]);
+
+/**
+ * Open a normal app (or bring it forward if it's open) and wait for its window.
+ * "starting" = the program is running but hasn't shown a window yet; Remote Play
+ * can take most of a minute on a cold start, and that isn't a failure.
+ */
+export function openApp(exe: string): Promise<"open" | "starting" | "failed"> {
+  return new Promise((resolve) => {
+    let buf = "";
+    const child = spawn("powershell", psArgs(START), { env: envFor(targetOf(exe)), stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    const settle = async () => {
+      if (/^GONE/m.test(buf)) return resolve("failed");
+      resolve((await countRunning(targetOf(exe)).catch(() => 0)) > 0 ? "starting" : "failed");
+    };
+    child.on("error", () => resolve("failed"));
+    child.on("close", settle);   // the script itself stops watching after WATCH_MS
+    child.stdout.on("data", (d) => { buf += String(d); if (/^(T |UP)/m.test(buf)) resolve("open"); });
   });
 }
 
-/** Close this emulator. Resolves false if it is somehow still running. */
-export function stopEmu(id: EmuId): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile("powershell", psArgs(STOP), { env: envFor(EMUS[id]), timeout: 30_000, windowsHide: true },
-      (err, out) => resolve(!err && Number(String(out).trim()) === 0));
-  });
+/** Close an app by its exact path. */
+export async function closeApp(exe: string): Promise<{ ok: boolean; wasRunning: boolean }> {
+  const t = targetOf(exe);
+  const wasRunning = (await countRunning(t)) > 0;
+  return { ok: !wasRunning || (await stop(t)), wasRunning };
 }
 
 /** Ryujinx shows its errors inside its main window, so its log is the only tell. */
