@@ -62,7 +62,7 @@ export async function GET(req: Request) {
     ? { id: "psn", name: "PlayStation Network", status: "warn", linked: false, detail: "Not linked, so your PS5 games and friends don't show.", fix: "Open the PlayStation section and choose Link PSN." }
     : sony.ok && !sony.error
       ? { id: "psn", name: "PlayStation Network", status: "ok", linked: true, detail: `Linked. ${count(n(sony))} and apps on your account.`, fix: null }
-      : { id: "psn", name: "PlayStation Network", status: "bad", linked: true, detail: sony.error || "PSN didn't answer.", fix: "If the token expired, open the PlayStation section and paste a new one in Link PSN." });
+      : { id: "psn", name: "PlayStation Network", status: "bad", linked: true, detail: `${sony.error || "PSN didn't answer"}.`, fix: "If the token expired, open the PlayStation section and use Sign in again." });
 
   const remote = resolveApp("psremote");
   items.push(remote?.exe

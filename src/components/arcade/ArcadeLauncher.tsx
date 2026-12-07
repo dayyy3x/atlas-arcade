@@ -223,6 +223,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const [psnGames, setPsnGames] = useState<PsTile[]>([]);
   const [psnApps, setPsnApps] = useState<PsTile[]>([]);
   const [psnErr, setPsnErr] = useState<string | null>(null);
+  const [psnLinked, setPsnLinked] = useState<boolean | null>(null);   // null = not read yet
   const [psnRaw, setPsnRaw] = useState<{ id: string; name: string; image: string | null; platform: string; minutes: number | null; lastPlayed: string | null; conceptId: string | null; kind: string }[]>([]);
   const [psMedia, setPsMedia] = useState(false);
   const psMediaRef = useRef(false);
@@ -267,8 +268,9 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const psCardOpenRef = useRef<((i: number) => void) | null>(null);
   useEffect(() => { psDeepRef.current = psDeep; }, [psDeep]);
   useEffect(() => { psCardRef.current = psCard; }, [psCard]);
-  const applyPsn = useCallback((d: { games?: unknown[]; error?: string; me?: { onlineId: string; avatar: string | null; plus: boolean } | null }) => {
+  const applyPsn = useCallback((d: { linked?: boolean; games?: unknown[]; error?: string; me?: { onlineId: string; avatar: string | null; plus: boolean } | null }) => {
     setPsnErr(d?.error ?? null);
+    if (typeof d?.linked === "boolean") setPsnLinked(d.linked);
     if (d?.me?.onlineId) setPsnMe(d.me);
     const all = (d?.games ?? []) as { id: string; name: string; image: string | null; platform: string; minutes: number | null; lastPlayed: string | null; conceptId: string | null; kind: string }[];
     setPsnRaw(all);
@@ -280,11 +282,16 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     setPsnGames(all.filter((g) => g.kind !== "app").map(toTile));
     setPsnApps(all.filter((g) => g.kind === "app").map(toTile));
   }, []);
+  // Only the newest read counts. Coming back from Sony's token page starts a read with
+  // the old token; its late error must not undo the link that just succeeded.
+  const psnSeq = useRef(0);
   const loadPsn = useCallback(() => {
-    fetch("/api/arcade/psn", { cache: "no-store" }).then((r) => r.json())
-      .then(applyPsn).catch((e) => setPsnErr(String(e?.message ?? e)));
+    const n = ++psnSeq.current;
+    return fetch("/api/arcade/psn", { cache: "no-store" }).then((r) => r.json())
+      .then((d) => { if (n === psnSeq.current) applyPsn(d); })
+      .catch(() => { if (n === psnSeq.current) setPsnErr("Arcade's server didn't answer"); });
   }, [applyPsn]);
-  useEffect(loadPsn, [loadPsn]);
+  useEffect(() => { loadPsn(); }, [loadPsn]);
   usePoll(loadPsn, REFRESH.psnGames);
 
   // Xbox: the account, its titles and achievement progress, read off the Xbox
@@ -452,12 +459,13 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     })
       .then((r) => r.json())
       .then((d) => {
-        if (!d?.ok) { setLinkErr(d?.error || "PSN rejected that token"); return; }
-        return fetch("/api/arcade/psn", { cache: "no-store" }).then((r) => r.json()).then(applyPsn);
+        if (!d?.ok) { setLinkErr(d?.error || "PlayStation didn't accept that token"); return; }
+        colRef.current = 0; setCol(0); loadPsnFriends();
+        return loadPsn();
       })
       .catch((e) => setLinkErr(String(e?.message ?? e)))
       .finally(() => setLinkBusy(false));
-  }, [applyPsn]);
+  }, [loadPsn, loadPsnFriends]);
 
   // Control Center — PS button drops it over whatever's on screen.
   const [cc, setCc] = useState(false);
@@ -506,16 +514,15 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   };
 
   const psApps: PsTile[] = [
-    {
-      id: "library", name: "Game Library", mark: "library",
-      sub: psnErr
-        ? `PSN says: ${psnErr}. The npsso token has probably expired — paste a fresh one.`
-        : psnGames.length
-          ? `All ${psnGames.length} titles on your account.`
-          : "Your PS5 library needs a PSN token before anything real can show here.",
-      ready: psnGames.length > 0,
-      action: psnGames.length ? "▶ Open library" : "Link PSN",
-    },
+    ...(psnGames.length ? [{
+      id: "library", name: "Game Library", mark: "library" as const, ready: true, action: "▶ Open library",
+      sub: psnErr ? `${psnGames.length} titles from the last time PlayStation answered.` : `All ${psnGames.length} titles on your account.`,
+    }] : []),
+    // Not linked and "linked, but Sony said no" are different problems, so they read differently.
+    ...(psnLinked === false || psnErr ? [{
+      id: "link", name: psnLinked === false ? "Link PlayStation" : "Sign in again", glyph: "🔑", ready: true, action: "Link",
+      sub: psnLinked === false ? "Link your account to see your PS5 games, friends and trophies." : `${psnErr}.`,
+    }] : []),
   ];
 
   const libGames: LibGame[] = psnRaw
@@ -845,6 +852,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     const t = psTilesRef.current[i];
     if (!t?.ready) { playSfx("blocked"); return; }
     if (t.id === "psremote") { launchRemotePlay(); return; }
+    if (t.id === "link") { document.querySelector<HTMLInputElement>("#arcade-root input[type=password]")?.focus(); return; }
     if (t.id === "library") {
       playSfx("select");
       psLibRef.current = true; setPsLib(true);
@@ -1563,7 +1571,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         onPick={pickCc} />
 
       {active.key === "playstation" ? (
-        <PlayStationTab tiles={psTiles} col={col} focused={row === 1} busy={psRemoteBusy} err={psRemoteErr}
+        <PlayStationTab tiles={psTiles} col={col} focused={row === 1} busy={psRemoteBusy}
           onFocus={(i) => { if (colRef.current !== i || row !== 1) playSfx("nav", "ps"); colRef.current = i; setCol(i); setRow(1); }}
           onSelect={(i) => { colRef.current = i; setCol(i); setRow(1); selectPsTile(i); }}
           onLink={linkPsn} linkBusy={linkBusy} linkErr={linkErr}
@@ -1662,7 +1670,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       {storeDetail && <StoreDetail item={storeDetail} onClose={() => setStoreDetail(null)} />}
 
       {health && <HealthView apiRef={healthApi} onClose={() => openHealth(false)}
-        onUnlinked={() => { setPsnMe(null); loadPsn(); }} />}
+        onUnlinked={() => { setPsnMe(null); setPsnFriends(null); loadPsn(); loadPsnFriends(); }} />}
 
       {launching && (
         <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-[2vmin]" style={{ background: "rgba(10,10,11,0.93)" }}>

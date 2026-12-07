@@ -5,7 +5,7 @@
 //        never read back out; responses carry games only.
 // DELETE → unlink: delete the stored token and forget cached account data.
 
-import { isLinked, myProfile, playedTitles, setNpsso, unlinkPsn, type PsnGame, type PsnProfile } from "@/lib/psn";
+import { isLinked, linkNpsso, myProfile, playedTitles, unlinkPsn, type PsnGame, type PsnProfile } from "@/lib/psn";
 import { freshness } from "@/lib/steamLocal";
 
 export const dynamic = "force-dynamic";
@@ -45,17 +45,18 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ ok: false, error: "bad json body" }, { status: 400 });
   }
-  if (npsso.length < 32) return Response.json({ ok: false, error: "that doesn't look like an npsso token" }, { status: 400 });
-
-  setNpsso(npsso);
-  cache = null;
-  try {
-    const [games, me] = await Promise.all([playedTitles(), myProfile().catch(() => null)]);
-    cache = { at: Date.now(), games, me };
-    return Response.json({ ok: true, linked: true, count: games.length, onlineId: me?.onlineId ?? null });
-  } catch (e) {
-    return Response.json({ ok: false, linked: true, error: String((e as Error)?.message ?? e) }, { status: 502 });
+  // Sony's page shows {"npsso":"…"}; accept that whole line as well as the bare value.
+  npsso = npsso.match(/"npsso"\s*:\s*"([^"]+)"/)?.[1] ?? npsso;
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(npsso)) {
+    return Response.json({ ok: false, error: "That doesn't look like a PlayStation token. It's one long code with no spaces." }, { status: 400 });
   }
+
+  try { await linkNpsso(npsso); }
+  catch (e) {
+    return Response.json({ ok: false, linked: isLinked(), error: `${(e as Error)?.message ?? "PlayStation didn't accept that token"}.` }, { status: 502 });
+  }
+  cache = null;   // the next GET reads the new account
+  return Response.json({ ok: true, linked: true });
 }
 
 export function DELETE() {
