@@ -32,7 +32,11 @@ import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string; glyph?: string };
-const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], history: [] };
+const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], names: {}, history: [] };
+/** A console's list the way the player wants it: hidden games gone, changed names applied. */
+function dress<T extends { name: string }>(list: T[], key: (g: T) => string, shelf: Shelf): T[] {
+  return list.filter((g) => !shelf.hidden.includes(key(g))).map((g) => { const name = shelf.names[key(g)]; return name ? { ...g, name } : g; });
+}
 /** A message that stays up until the player answers it. */
 type Prompt = { kind: "fail" | "ask" | "note"; title: string; msg: string; yes?: { label: string; run: () => void }; at: number };
 type Blockable = { /** Why it can't start right now, if it can't. */ blocked?: string | null };
@@ -206,10 +210,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   useEffect(() => { colRef.current = col; }, [col]);
   useEffect(() => { launchRef.current = launching; }, [launching]);
 
-  // In every list below, "…All" is everything found and the plain name leaves out hidden games.
+  // In every list below, "…All" is everything found and the plain name is dressed: hidden games gone, changed names applied.
   // Real installed library (Steam appmanifests via /api/arcade/library).
   const [libAll, setLib] = useState<Game[]>([]);
-  const lib = useMemo(() => libAll.filter((g) => !shelf.hidden.includes(`steam:${g.appid}`)), [libAll, shelf.hidden]);
+  const lib = useMemo(() => dress(libAll, (g) => `steam:${g.appid}`, shelf), [libAll, shelf]);
   // What the last scan couldn't read, by console. A failed scan never empties a list.
   const [problems, setProblems] = useState<Record<string, string | null>>({});
   const scanned = useCallback((who: string, problem?: string | null) => setProblems((p) => ({ ...p, [who]: problem ?? null })), []);
@@ -332,7 +336,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // Xbox: the account, its titles and achievement progress, read off the Xbox
   // app's own cache — no token to paste, nothing to link.
   const [xbGamesAll, setXbGames] = useState<XboxGame[]>([]);
-  const xbGames = useMemo(() => xbGamesAll.filter((g) => !shelf.hidden.includes(`xbox:${g.id}`)), [xbGamesAll, shelf.hidden]);
+  const xbGames = useMemo(() => dress(xbGamesAll, (g) => `xbox:${g.id}`, shelf), [xbGamesAll, shelf]);
   const [xbMe, setXbMe] = useState<{ gamertag: string; gamerscore: number; gamerpic: string | null; friends: number; gamePass: boolean } | null>(null);
   const [xbCacheErr, setXbCacheErr] = useState<string | null>(null);
   const [xbBusy, setXbBusy] = useState(false);
@@ -358,7 +362,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   // Switch library — the real Ryujinx dumps on disk, not the placeholder seed.
   const [swGamesAll, setSwGames] = useState<SwitchGame[]>([]);
-  const swGames = useMemo(() => swGamesAll.filter((g) => !shelf.hidden.includes(`switch:${g.id}`)), [swGamesAll, shelf.hidden]);
+  const swGames = useMemo(() => dress(swGamesAll, (g) => `switch:${g.id}`, shelf), [swGamesAll, shelf]);
   const swGamesRef = useRef<SwitchGame[]>([]);
   useEffect(() => { swGamesRef.current = swGames; }, [swGames]);
   const loadSwitch = useCallback(() => {
@@ -402,17 +406,17 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // Lives on the ROMs tab. bios=false means DuckStation has no BIOS yet, so a
   // boot would black-screen — the boot POST returns that as a loud error.
   const [ps1GamesAll, setPs1Games] = useState<RomGame[]>([]);
-  const ps1Games = useMemo(() => ps1GamesAll.filter((g) => !shelf.hidden.includes(`ps1:${g.id}`)), [ps1GamesAll, shelf.hidden]);
+  const ps1Games = useMemo(() => dress(ps1GamesAll, (g) => `ps1:${g.id}`, shelf), [ps1GamesAll, shelf]);
   const [ps1Bios, setPs1Bios] = useState(true);
   const ps1GamesRef = useRef<RomGame[]>([]);
   useEffect(() => { ps1GamesRef.current = ps1Games; }, [ps1Games]);
   // PS2 dumps (God of War II, …) — scanned from the PS2 games folder, booted via PCSX2.
   const [ps2GamesAll, setPs2Games] = useState<({ id: string; name: string; art: string | null } & Blockable)[]>([]);
-  const ps2Games = useMemo(() => ps2GamesAll.filter((g) => !shelf.hidden.includes(`ps2:${g.id}`)), [ps2GamesAll, shelf.hidden]);
+  const ps2Games = useMemo(() => dress(ps2GamesAll, (g) => `ps2:${g.id}`, shelf), [ps2GamesAll, shelf]);
   // PS3 lives on its own XMB tab now — kept separate from the PS1 ROMs rail so
   // each boots through its own emulator (RPCS3 vs DuckStation).
   const [ps3GamesAll, setPs3Games] = useState<(Ps3Game & Blockable)[]>([]);
-  const ps3Games = useMemo(() => ps3GamesAll.filter((g) => !shelf.hidden.includes(`ps3:${g.id}`)), [ps3GamesAll, shelf.hidden]);
+  const ps3Games = useMemo(() => dress(ps3GamesAll, (g) => `ps3:${g.id}`, shelf), [ps3GamesAll, shelf]);
   const ps3GamesRef = useRef<Ps3Game[]>([]);
   useEffect(() => { ps3GamesRef.current = ps3Games; }, [ps3Games]);
   // The player keeps his modern PlayStation exclusives (God of War Ragnarök, etc.) on
@@ -583,7 +587,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   // Games tab = PS5/PS4 titles then the Library tile; Media tab = Netflix etc.
   const onConsole = (t: PsTile) => !psInstalled.length || psInstalled.includes(t.id.replace(/^psn:/, ""));
-  const shownGames = psnGames.filter((t) => onConsole(t) && !shelf.hidden.includes(t.id));
+  const shownGames = dress(psnGames.filter(onConsole), (t) => t.id, shelf);
   const psTiles: PsTile[] = psMedia
     ? (psnApps.length ? psnApps.filter(onConsole) : psApps)
     : [psRemoteTile, ...shownGames, ...psApps];
@@ -1541,7 +1545,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   const ready = { blocked: null, kind: "game" as const, note: null };
   const noRemote = psRemote === false ? "Remote Play isn't installed" : null;
-  const everyGame: Omit<AnyGame, "favorite" | "hidden" | "lastPlayed" | "lastError">[] = [
+  const everyGame: Omit<AnyGame, "favorite" | "hidden" | "lastPlayed" | "lastError" | "originalName">[] = [
     ...libAll.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, ...ready, run: () => launchGame(g) })),
     ...xbGamesAll.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, ...ready, ...(g.installed ? {} : { kind: "store" as const, note: "Opens the Microsoft Store" }), run: () => launchXboxGame(g) })),
     ...swGamesAll.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, ...ready, blocked: g.blocked ?? null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
@@ -1559,6 +1563,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (h.ok) played.set(h.key, Math.max(played.get(h.key) ?? 0, h.at));
   }
   const allGames: AnyGame[] = everyGame
+    .map((g) => ({ ...g, name: shelf.names[g.key] ?? g.name, originalName: shelf.names[g.key] ? g.name : null }))
     // A blocked game says why instead of trying and failing.
     .map((g) => (g.blocked ? { ...g, run: () => showPrompt({ kind: "note", title: `${g.name} can't start yet`, msg: `${g.blocked}.` }) } : g))
     .map((g) => ({ ...g, favorite: shelf.favorites.includes(g.key), hidden: shelf.hidden.includes(g.key), lastPlayed: played.get(g.key) ?? 0, lastError: failed.get(g.key) ?? null }))
@@ -1673,6 +1678,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         onFavorite={(g, on) => changeShelf({ op: "favorite", key: g.key, on })}
         onHide={(g, on) => changeShelf({ op: "hide", key: g.key, on })}
         onClearHistory={() => changeShelf({ op: "clear-history" })}
+        onRename={(g, name) => changeShelf({ op: "rename", key: g.key, name })}
         onRescan={rescan} scanning={scanning} problems={Object.values(problems).filter((p): p is string => !!p)} />}
 
       <ControlCenter open={cc} slots={ccChips} focus={ccFocus}

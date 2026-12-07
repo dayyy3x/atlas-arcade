@@ -13,6 +13,7 @@ export interface Played { key: string; name: string; platform: string; ok: boole
 export interface Shelf {
   favorites: string[];
   hidden: string[];
+  names: Record<string, string>;
   /** Newest first. */
   history: Played[];
 }
@@ -29,6 +30,7 @@ export function readShelf(): Shelf {
   return {
     favorites: strings(j.favorites),
     hidden: strings(j.hidden),
+    names: Object.fromEntries(Object.entries(j.names ?? {}).filter(([, v]) => typeof v === "string")),
     history: Array.isArray(j.history) ? j.history : [],
   };
 }
