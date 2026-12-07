@@ -18,7 +18,7 @@
 export interface QuickSlot {
   id: string;
   label: string;
-  icon: "home" | "bell" | "friends" | "pad" | "profile" | "power";
+  icon: "home" | "bell" | "friends" | "pad" | "profile" | "power" | "health";
   badge?: string | null;
   live?: boolean;
   /** 0–100 draws a real battery; null draws the outline only. */
@@ -46,6 +46,8 @@ function Icon({ name }: { name: QuickSlot["icon"] }) {
       return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M8.4 8h7.2c2 0 3.2 1.3 3.7 3.2l1.1 4.4c.5 2-.7 3.4-2.3 3.4-1.2 0-1.9-.7-2.6-1.7l-.8-1.2H9.3l-.8 1.2c-.7 1-1.4 1.7-2.6 1.7-1.6 0-2.8-1.4-2.3-3.4l1.1-4.4C5.2 9.3 6.4 8 8.4 8Z" /><path {...S} d="M9.6 8V6.4h4.8V8" /></svg>;
     case "profile":
       return <svg viewBox="0 0 24 24" style={box}><circle {...S} cx="12" cy="8.5" r="3.6" /><path {...S} d="M4.8 20.2c0-3.7 3.2-6.1 7.2-6.1s7.2 2.4 7.2 6.1" /></svg>;
+    case "health":
+      return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M3 12h4l2.5-6 4.5 12 2.5-6H21" /></svg>;
     case "power":
       return <svg viewBox="0 0 24 24" style={box}><path {...S} d="M12 3.5v8" /><path {...S} d="M7.3 6.6a7.2 7.2 0 1 0 9.4 0" /></svg>;
   }
