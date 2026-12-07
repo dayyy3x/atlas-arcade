@@ -17,7 +17,7 @@ import XboxNxeTab, { type XboxGame } from "./XboxNxeTab";
 import SwitchTab, { type SwitchGame } from "./SwitchTab";
 import Ps3XmbTab, { type Ps3Game } from "./Ps3XmbTab";
 import StoreTab from "./StoreTab";
-import StoreDetail from "./StoreDetail";
+import StoreDetail, { type StoreApi } from "./StoreDetail";
 import TrophyView, { type TrophyApi } from "./TrophyView";
 import type { StoreRow, StoreItem } from "@/lib/arcadeStore";
 import PsBootIntro from "./PsBootIntro";
@@ -130,6 +130,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const trophiesRef = useRef(false);
   const trophyApi = useRef<TrophyApi | null>(null);
   const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
+  const storeApi = useRef<StoreApi | null>(null);
   // Music and sounds are separate switches, remembered between visits.
   const [audio, setAudio] = useState(audioPrefs);
   const audioRef = useRef(audio);
@@ -950,7 +951,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // tab there's no page to turn, so they fall back to walking the rail.
   const shoulder = useCallback((dir: 1 | -1) => {
     if (introRef.current) { endIntro(); return; }
-    if (promptRef.current || healthRef.current || trophiesRef.current || ccRef.current) return;
+    if (promptRef.current || healthRef.current || trophiesRef.current || storeDetailRef.current || ccRef.current) return;
     const k = TABS[tabRef.current].key;
     if (k === "playstation") {
       const to = dir > 0;
@@ -999,7 +1000,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       return;
     }
     if (trophiesRef.current) { if (dy) trophyApi.current?.move(dy); return; }
-    if (storeDetailRef.current) return;   // detail overlay owns input
+    if (storeDetailRef.current) { if (dx) storeApi.current?.move(dx > 0 ? 1 : -1); return; }
     if (launchRef.current !== null || profileRef.current) return;
     // Full-library overlay owns the pad while open — grid nav, 6 across.
     if (homeLibRef.current) {
@@ -1247,13 +1248,23 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     playSfx("blocked");   // notifications / controller are readouts, not buttons
   }, [toggleCc, setTabClamped, openHealth, toggleAudio]);
 
+  // Store ids carry their platform, so "installed" is a lookup in the real libraries.
+  const steamOwned = (id: string) => lib.find((g) => `steam:${g.appid}` === id);
+  const xboxOwned = (id: string) => xbGames.find((g) => g.installed && `xbox:${g.id}` === id);
+  const storeInstalled = (id: string) => !!(steamOwned(id) || xboxOwned(id));
+  const playStoreItem = (id: string) => {
+    const s = steamOwned(id), x = xboxOwned(id);
+    storeDetailRef.current = null; setStoreDetail(null);
+    if (s) launchGame(s); else if (x) launchXboxGame(x);
+  };
+
   const select = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { answerPrompt(); return; }
     if (ccRef.current) { pickCc(ccChipsRef.current[ccFocusRef.current]?.id ?? ""); return; }
     if (healthRef.current) { healthApi.current?.select(); return; }
     if (trophiesRef.current) { trophyApi.current?.select(); return; }
-    if (storeDetailRef.current) return;   // detail overlay handles its own actions
+    if (storeDetailRef.current) { storeApi.current?.select(); return; }
     if (homeLibRef.current) {
       const g = libRef.current[homeLibFocusRef.current];
       if (g) { playSfx("select", "arcade"); launchGame(g); }
@@ -1345,7 +1356,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (ccRef.current) { toggleCc(false); return; }
     if (healthRef.current) { openHealth(false); playSfx("back", "arcade"); return; }
     if (trophiesRef.current) { openTrophies(false); playSfx("back"); return; }
-    if (storeDetailRef.current) { setStoreDetail(null); playSfx("back", "arcade"); return; }
+    if (storeDetailRef.current) {
+      playSfx("back", "arcade");
+      if (!storeApi.current?.back()) setStoreDetail(null);
+      return;
+    }
     // Was psSfx(), so Ⓑ only spoke on the PlayStation tab and every other skin
     // backed out in silence. Each tab now backs out in its own voice.
     playSfx("back", bankFor(TABS[tabRef.current].key));
@@ -1652,7 +1667,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           }} />
       ) : active.key === "store" ? (
         <StoreTab rows={store} clock={clock} fresh={storeFresh}
-          focus={{ on: row === 1, rail: stRail, col }}
+          focus={{ on: row === 1, rail: stRail, col }} isInstalled={storeInstalled}
           onOpen={openStoreDetail}
           onFocus={(rail: number, c: number) => { stRailRef.current = rail; setStRail(rail); colRef.current = c; setCol(c); setRow(1); }} />
       ) : active.key === "main" ? (
@@ -1705,7 +1720,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         <ProfileView profile={profile} lib={lib} friends={friends} fresh={profileFresh} onRetry={loadProfile} onClose={() => setShowProfile(false)} onLaunch={launchGame} />
       )}
 
-      {storeDetail && <StoreDetail item={storeDetail} onClose={() => setStoreDetail(null)} />}
+      {storeDetail && <StoreDetail key={storeDetail.id} item={storeDetail} installed={storeInstalled(storeDetail.id)} apiRef={storeApi}
+        onPlay={() => playStoreItem(storeDetail.id)} onClose={() => setStoreDetail(null)} />}
+
+      {trophies && <TrophyView apiRef={trophyApi} onClose={() => openTrophies(false)} />}
 
       {health && <HealthView apiRef={healthApi} onClose={() => openHealth(false)}
         onUnlinked={() => { setPsnMe(null); setPsnFriends(null); loadPsn(); loadPsnFriends(); }} />}

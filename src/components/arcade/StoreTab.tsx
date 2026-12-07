@@ -43,7 +43,8 @@ function Price({ it, big }: { it: StoreItem; big?: boolean }) {
   );
 }
 
-export default function StoreTab({ rows, clock, fresh, focus, onOpen, onFocus }: {
+export default function StoreTab({ rows, clock, fresh, focus, isInstalled, onOpen, onFocus }: {
+  isInstalled: (id: string) => boolean;
   rows: StoreRow[];
   clock: string;
   fresh?: Live | null;
@@ -136,7 +137,7 @@ export default function StoreTab({ rows, clock, fresh, focus, onOpen, onFocus }:
             <div className="font-extrabold leading-[1.02]" style={{ fontSize: "3.8vmin", textShadow: "0 0.3vmin 2vmin rgba(0,0,0,0.6)" }}>{hero.name}</div>
             <div className="mt-[1.3vmin] flex items-center gap-[1.6vmin]">
               <Price it={hero} big />
-              <span className="inline-flex items-center rounded-full font-bold" style={{ padding: "0.95vmin 2.8vmin", fontSize: "1.45vmin", lineHeight: 1, gap: "0.6vmin", background: "#fafafa", color: "#0b0b0d" }}>View in Store ↗</span>
+              <span className="inline-flex items-center rounded-full font-bold" style={{ padding: "0.95vmin 2.8vmin", fontSize: "1.45vmin", lineHeight: 1, gap: "0.6vmin", background: "#fafafa", color: "#0b0b0d" }}>{isInstalled(hero.id) ? "Installed · See details" : "See details"}</span>
             </div>
           </div>
 
@@ -182,7 +183,7 @@ export default function StoreTab({ rows, clock, fresh, focus, onOpen, onFocus }:
                       <div className="absolute inset-x-0 bottom-0" style={{ padding: "1.4vmin 1vmin 0.85vmin", background: "linear-gradient(to top, rgba(6,7,10,0.96) 12%, rgba(6,7,10,0.6) 55%, transparent)" }}>
                         <div className="truncate font-bold" style={{ fontSize: "1.28vmin", lineHeight: 1.2 }}>{it.name}</div>
                         <div className="mt-[0.4vmin] flex items-center" style={{ gap: "0.7vmin" }}>
-                          <Price it={it} />
+                          {isInstalled(it.id) ? <span style={{ fontSize: "1.2vmin", fontWeight: 800, color: GREEN }}>Installed</span> : <Price it={it} />}
                           {it.badge ? null : it.discount && it.origPrice ? <span className="ml-auto rounded-[0.4vmin] font-bold" style={{ background: PANEL_HI, border: `1px solid ${LINE}`, padding: "0.1vmin 0.5vmin", fontSize: "0.9vmin", color: T2 }}>deal</span> : null}
                         </div>
                       </div>
