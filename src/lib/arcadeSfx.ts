@@ -73,12 +73,27 @@ const missing = new Set<string>();
 let refusals = 0;
 let onBlocked: (() => void) | null = null;
 
+const fileOf = (bank: Bank, key: Sfx) => `/arcade/sfx/${bank}/${key}.${EXT[bank]}`;
+
+// Each file is fetched once and shared by all of its voices. Letting every voice load
+// its own copy meant hundreds of requests at startup, and game art waited behind them.
+async function fill(id: string, url: string, voices: HTMLAudioElement[]) {
+  let src = url;
+  try {
+    const r = await fetch(url, { priority: "low" });
+    if (r.status === 404) { missing.add(id); return; }
+    if (r.ok) src = URL.createObjectURL(await r.blob());
+  } catch { /* let the voices load it themselves */ }
+  // A voice that was needed sooner already has its own source.
+  for (const a of voices) if (!a.src) a.src = src;
+}
+
 export function preloadSfx(bank: Bank = "ps") {
   if (typeof window === "undefined" || pool[`${bank}:nav`]) return;
   for (const key of Object.keys(GAIN) as Sfx[]) {
     const id = `${bank}:${key}`;
     pool[id] = Array.from({ length: VOICES }, () => {
-      const a = new Audio(`/arcade/sfx/${bank}/${key}.${EXT[bank]}`);
+      const a = new Audio();
       a.preload = "auto";
       a.volume = GAIN[key];
       // No file yet for this event — stay quiet, don't mistake it for a block.
@@ -86,6 +101,7 @@ export function preloadSfx(bank: Bank = "ps") {
       return a;
     });
     turn[id] = 0;
+    void fill(id, fileOf(bank, key), pool[id]);
   }
 }
 
@@ -124,7 +140,7 @@ export function armSfxUnlock() {
     const probe = Object.keys(pool)
       .filter((id) => !missing.has(id))
       .map((id) => pool[id]?.[0])
-      .find(Boolean);
+      .find((a) => a?.src);
     if (!probe) return;
     const v = probe.volume;
     probe.volume = 0;
@@ -163,6 +179,7 @@ export function playSfx(key: Sfx, bank: Bank = "ps") {
     if (v.paused || v.ended) { a = v; break; }
   }
   try {
+    if (!a.src) a.src = fileOf(bank, key);
     // Only rewind once metadata exists — seeking a still-loading element throws
     // and would abort the whole tick (dropped the first sounds on cold load).
     if (a.readyState > 0) a.currentTime = 0;

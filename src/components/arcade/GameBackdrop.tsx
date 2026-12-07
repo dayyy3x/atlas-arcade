@@ -22,6 +22,7 @@ export default function GameBackdrop({ art }: { art: string }) {
         setLayers((l) => (l[l.length - 1]?.art === art ? l : [...l.slice(-1), { id: (l[l.length - 1]?.id ?? 0) + 1, art }]));
         drop = window.setTimeout(() => setLayers((l) => l.slice(-1)), FADE_MS + 100);
       };
+      img.fetchPriority = "high";
       img.src = art;
     }, HOLD_MS);
     return () => { live = false; window.clearTimeout(t); window.clearTimeout(drop); };
