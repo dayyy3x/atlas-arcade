@@ -78,7 +78,7 @@ const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
   const blocked = emuBlocked("pcsx2") ?? (biosPresent() ? null : "Needs a BIOS from your own PS2");
-  return Response.json({ ok: true, source: "pcsx2", bios: biosPresent(), games: scan().map((g) => ({ ...pub(g), blocked })) });
+  return Response.json({ ok: true, problem: existsSync(GAMES_DIR) ? null : "The PS2 games folder couldn't be found.", source: "pcsx2", bios: biosPresent(), games: scan().map((g) => ({ ...pub(g), blocked })) });
 }
 
 export async function POST(req: Request) {
