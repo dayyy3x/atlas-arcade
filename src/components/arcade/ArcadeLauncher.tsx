@@ -32,7 +32,7 @@ import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string; glyph?: string };
-const EMPTY_SHELF: Shelf = { favorites: [] };
+const EMPTY_SHELF: Shelf = { favorites: [], hidden: [] };
 /** A message that stays up until the player answers it. */
 type Prompt = { kind: "fail" | "ask" | "note"; title: string; msg: string; yes?: { label: string; run: () => void }; at: number };
 type RomGame = { id: string; name: string; art: string | null; system: "PS1" | "PS3" };
@@ -204,8 +204,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   useEffect(() => { colRef.current = col; }, [col]);
   useEffect(() => { launchRef.current = launching; }, [launching]);
 
+  // In every list below, "…All" is everything found and the plain name leaves out hidden games.
   // Real installed library (Steam appmanifests via /api/arcade/library).
-  const [lib, setLib] = useState<Game[]>([]);
+  const [libAll, setLib] = useState<Game[]>([]);
+  const lib = useMemo(() => libAll.filter((g) => !shelf.hidden.includes(`steam:${g.appid}`)), [libAll, shelf.hidden]);
   const loadLib = useCallback(() => {
     fetch("/api/arcade/library", { cache: "no-store" }).then((r) => r.json())
       .then((d) => { if (d?.ok && Array.isArray(d.games)) setLib(d.games); }).catch(() => {});
@@ -323,7 +325,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   // Xbox: the account, its titles and achievement progress, read off the Xbox
   // app's own cache — no token to paste, nothing to link.
-  const [xbGames, setXbGames] = useState<XboxGame[]>([]);
+  const [xbGamesAll, setXbGames] = useState<XboxGame[]>([]);
+  const xbGames = useMemo(() => xbGamesAll.filter((g) => !shelf.hidden.includes(`xbox:${g.id}`)), [xbGamesAll, shelf.hidden]);
   const [xbMe, setXbMe] = useState<{ gamertag: string; gamerscore: number; gamerpic: string | null; friends: number; gamePass: boolean } | null>(null);
   const [xbCacheErr, setXbCacheErr] = useState<string | null>(null);
   const [xbBusy, setXbBusy] = useState(false);
@@ -347,7 +350,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   usePoll(loadXbox, REFRESH.library);
 
   // Switch library — the real Ryujinx dumps on disk, not the placeholder seed.
-  const [swGames, setSwGames] = useState<SwitchGame[]>([]);
+  const [swGamesAll, setSwGames] = useState<SwitchGame[]>([]);
+  const swGames = useMemo(() => swGamesAll.filter((g) => !shelf.hidden.includes(`switch:${g.id}`)), [swGamesAll, shelf.hidden]);
   const swGamesRef = useRef<SwitchGame[]>([]);
   useEffect(() => { swGamesRef.current = swGames; }, [swGames]);
   const loadSwitch = useCallback(() => {
@@ -389,15 +393,18 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // PS1 library — real disc dumps in the PS1 games folder, booted through DuckStation.
   // Lives on the ROMs tab. bios=false means DuckStation has no BIOS yet, so a
   // boot would black-screen — the boot POST returns that as a loud error.
-  const [ps1Games, setPs1Games] = useState<RomGame[]>([]);
+  const [ps1GamesAll, setPs1Games] = useState<RomGame[]>([]);
+  const ps1Games = useMemo(() => ps1GamesAll.filter((g) => !shelf.hidden.includes(`ps1:${g.id}`)), [ps1GamesAll, shelf.hidden]);
   const [ps1Bios, setPs1Bios] = useState(true);
   const ps1GamesRef = useRef<RomGame[]>([]);
   useEffect(() => { ps1GamesRef.current = ps1Games; }, [ps1Games]);
   // PS2 dumps (God of War II, …) — scanned from the PS2 games folder, booted via PCSX2.
-  const [ps2Games, setPs2Games] = useState<{ id: string; name: string; art: string | null }[]>([]);
+  const [ps2GamesAll, setPs2Games] = useState<{ id: string; name: string; art: string | null }[]>([]);
+  const ps2Games = useMemo(() => ps2GamesAll.filter((g) => !shelf.hidden.includes(`ps2:${g.id}`)), [ps2GamesAll, shelf.hidden]);
   // PS3 lives on its own XMB tab now — kept separate from the PS1 ROMs rail so
   // each boots through its own emulator (RPCS3 vs DuckStation).
-  const [ps3Games, setPs3Games] = useState<Ps3Game[]>([]);
+  const [ps3GamesAll, setPs3Games] = useState<Ps3Game[]>([]);
+  const ps3Games = useMemo(() => ps3GamesAll.filter((g) => !shelf.hidden.includes(`ps3:${g.id}`)), [ps3GamesAll, shelf.hidden]);
   const ps3GamesRef = useRef<Ps3Game[]>([]);
   useEffect(() => { ps3GamesRef.current = ps3Games; }, [ps3Games]);
   // The player keeps his modern PlayStation exclusives (God of War Ragnarök, etc.) on
@@ -562,7 +569,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   // Games tab = PS5/PS4 titles then the Library tile; Media tab = Netflix etc.
   const onConsole = (t: PsTile) => !psInstalled.length || psInstalled.includes(t.id.replace(/^psn:/, ""));
-  const shownGames = psnGames.filter(onConsole);
+  const shownGames = psnGames.filter((t) => onConsole(t) && !shelf.hidden.includes(t.id));
   const psTiles: PsTile[] = psMedia
     ? (psnApps.length ? psnApps.filter(onConsole) : psApps)
     : [psRemoteTile, ...shownGames, ...psApps];
@@ -1256,8 +1263,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   }, [toggleCc, setTabClamped, openHealth, toggleAudio]);
 
   // Store ids carry their platform, so "installed" is a lookup in the real libraries.
-  const steamOwned = (id: string) => lib.find((g) => `steam:${g.appid}` === id);
-  const xboxOwned = (id: string) => xbGames.find((g) => g.installed && `xbox:${g.id}` === id);
+  const steamOwned = (id: string) => libAll.find((g) => `steam:${g.appid}` === id);
+  const xboxOwned = (id: string) => xbGamesAll.find((g) => g.installed && `xbox:${g.id}` === id);
   const storeInstalled = (id: string) => !!(steamOwned(id) || xboxOwned(id));
   const playStoreItem = (id: string) => {
     const s = steamOwned(id), x = xboxOwned(id);
@@ -1520,21 +1527,21 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     };
   }, [move]);
 
-  const everyGame: Omit<AnyGame, "favorite">[] = [
-    ...lib.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, note: null, run: () => launchGame(g) })),
-    ...xbGames.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, note: g.installed ? null : "Opens the Microsoft Store", run: () => launchXboxGame(g) })),
-    ...swGames.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, note: null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
-    ...ps1Games.map((g) => ({ key: `ps1:${g.id}`, name: g.name, platform: "PS1", art: g.art, note: null, run: () => launchPs1(g.id, g.name) })),
-    ...ps2Games.map((g) => ({ key: `ps2:${g.id}`, name: g.name, platform: "PS2", art: g.art, note: null, run: () => launchPs2(g.id, g.name) })),
-    ...ps3Games.map((g) => ({ key: `ps3:${g.id}`, name: g.name, platform: "PS3", art: g.art, note: null, run: () => bootEmu("ps3", "RPCS3", g.id, g.name) })),
+  const everyGame: Omit<AnyGame, "favorite" | "hidden">[] = [
+    ...libAll.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, note: null, run: () => launchGame(g) })),
+    ...xbGamesAll.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, note: g.installed ? null : "Opens the Microsoft Store", run: () => launchXboxGame(g) })),
+    ...swGamesAll.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, note: null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
+    ...ps1GamesAll.map((g) => ({ key: `ps1:${g.id}`, name: g.name, platform: "PS1", art: g.art, note: null, run: () => launchPs1(g.id, g.name) })),
+    ...ps2GamesAll.map((g) => ({ key: `ps2:${g.id}`, name: g.name, platform: "PS2", art: g.art, note: null, run: () => launchPs2(g.id, g.name) })),
+    ...ps3GamesAll.map((g) => ({ key: `ps3:${g.id}`, name: g.name, platform: "PS3", art: g.art, note: null, run: () => bootEmu("ps3", "RPCS3", g.id, g.name) })),
     ...psnRaw.filter((g) => g.kind !== "app").map((g) => ({ key: `psn:${g.id}`, name: g.name, platform: g.platform, art: g.image, note: "Opens Remote Play", run: launchRemotePlay })),
   ];
   const allGames: AnyGame[] = everyGame
-    .map((g) => ({ ...g, favorite: shelf.favorites.includes(g.key) }))
+    .map((g) => ({ ...g, favorite: shelf.favorites.includes(g.key), hidden: shelf.hidden.includes(g.key) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   // Home's rail: favorites from any console first, then the rest of Steam, newest played first.
   const homeRail: AnyGame[] = [
-    ...allGames.filter((g) => g.favorite),
+    ...allGames.filter((g) => g.favorite && !g.hidden),
     ...lib.flatMap((s) => allGames.find((g) => g.key === `steam:${s.appid}` && !g.favorite) ?? []),
   ];
   useEffect(() => { railGamesRef.current = homeRail; });
@@ -1638,7 +1645,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         onClose={() => { psLibRef.current = false; setPsLib(false); playSfx("back"); }} />
 
       {allOpen && <AllGames apiRef={allApi} games={allGames} onClose={() => openAll(false)}
-        onFavorite={(g, on) => changeShelf({ op: "favorite", key: g.key, on })} />}
+        onFavorite={(g, on) => changeShelf({ op: "favorite", key: g.key, on })}
+        onHide={(g, on) => changeShelf({ op: "hide", key: g.key, on })} />}
 
       <ControlCenter open={cc} slots={ccChips} focus={ccFocus}
         onFocus={(i) => { ccFocusRef.current = i; setCcFocus(i); }}

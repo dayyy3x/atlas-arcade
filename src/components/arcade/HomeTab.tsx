@@ -226,7 +226,8 @@ export default function HomeTab({ apiRef, rail, lib, friends, profile, friendsFr
   const steamOf = (key?: string) => lib.find((g) => `steam:${g.appid}` === key);
   const detailOf = (g: AnyGame) => { const s = steamOf(g.key); return s ? `${s.sizeGb} GB · ${ago(s.lastPlayed)}` : g.platform; };
   const spotIdx = spot % Math.max(1, spotlight.length);
-  const picked = railFocused ? rail[col] : undefined;
+  // With no Steam games to rotate through, the first card stands in.
+  const picked = railFocused ? rail[col] : spotlight.length ? undefined : rail[0];
   const steamPick = picked ? steamOf(picked.key) : spotlight[spotIdx];
   const featured = steamPick
     ? { key: steamPick.appid, name: steamPick.name, art: steamPick.hero, detail: `${steamPick.sizeGb} GB installed · played ${ago(steamPick.lastPlayed)}`, run: () => onLaunch(steamPick) }
@@ -257,7 +258,7 @@ export default function HomeTab({ apiRef, rail, lib, friends, profile, friendsFr
   if (!featured) {
     return (
       <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 grid place-items-center" style={{ color: T3, fontSize: "1.4vmin" }}>
-        {rail.length ? "Choose a game below" : "Reading your library…"}
+        Reading your library…
       </div>
     );
   }
