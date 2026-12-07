@@ -4,7 +4,7 @@
 // panel, oversized title, a Scenes screenshot rail and (Steam) an inline HLS
 // trailer. Matches the mood board: big art + floating glass + one accent.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { StoreDetail as Detail, StoreItem } from "@/lib/arcadeStore";
 
 const LINE = "rgba(255,255,255,0.09)";
@@ -26,7 +26,16 @@ function loadHls(): Promise<unknown> {
   });
 }
 
-export default function StoreDetail({ item, onClose }: { item: StoreItem; onClose: () => void }) {
+/** The launcher owns the pad and keyboard and drives this screen through these. */
+export interface StoreApi { move: (d: 1 | -1) => void; select: () => void; /** true = something on top was closed, stay here. */ back: () => boolean }
+
+export default function StoreDetail({ item, installed, apiRef, onPlay, onClose }: {
+  item: StoreItem;
+  installed: boolean;
+  apiRef: RefObject<StoreApi | null>;
+  onPlay: () => void;
+  onClose: () => void;
+}) {
   const [d, setD] = useState<Detail | null>(null);
   const [shot, setShot] = useState<string | null>(null);   // enlarged screenshot
   const [playing, setPlaying] = useState(false);
@@ -67,20 +76,6 @@ export default function StoreDetail({ item, onClose }: { item: StoreItem; onClos
   };
   const shots = v.screenshots.slice(0, 6);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (lightbox !== null) {
-        if (e.key === "Escape") { e.preventDefault(); setLightbox(null); }
-        else if (e.key === "ArrowRight") { e.preventDefault(); setLightbox((n) => (n === null ? n : Math.min(shots.length - 1, n + 1))); }
-        else if (e.key === "ArrowLeft") { e.preventDefault(); setLightbox((n) => (n === null ? n : Math.max(0, n - 1))); }
-        return;
-      }
-      if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, lightbox, shots.length]);
-
   // Cursor parallax — the hero art leans toward the pointer. Driven imperatively
   // off a ref (rAF-throttled) so pointer moves never re-render the tree.
   const onMove = useCallback((e: React.MouseEvent) => {
@@ -111,6 +106,35 @@ export default function StoreDetail({ item, onClose }: { item: StoreItem; onClos
     } catch { setPlaying(false); }
   }, [d]);
 
+  const stopTrailer = useCallback(() => {
+    setPlaying(false);
+    if (videoRef.current) { videoRef.current.pause(); videoRef.current.removeAttribute("src"); }
+  }, []);
+
+  const [focus, setFocus] = useState(0);
+  const actions = [
+    ...(installed ? [{ id: "play", label: "▶ Play", run: onPlay }] : []),
+    { id: "store", label: `View in ${v.platform === "xbox" ? "Microsoft" : PLAT[v.platform]} Store ↗`, run: () => { window.open(v.url, "_blank", "noopener"); } },
+    ...(v.trailer ? [{ id: "trailer", label: "▶ Trailer", run: startTrailer }] : []),
+  ];
+  const at = Math.min(focus, actions.length - 1);
+  useEffect(() => {
+    apiRef.current = {
+      move: (dir) => {
+        if (playing) return;
+        if (lightbox !== null) setLightbox(Math.max(0, Math.min(shots.length - 1, lightbox + dir)));
+        else setFocus(Math.max(0, Math.min(actions.length - 1, at + dir)));
+      },
+      select: () => { if (!playing && lightbox === null) actions[at]?.run(); },
+      back: () => {
+        if (playing) { stopTrailer(); return true; }
+        if (lightbox !== null) { setLightbox(null); return true; }
+        return false;
+      },
+    };
+    return () => { apiRef.current = null; };
+  });
+
   const art = shot || v.art;
 
   // Wallet-card touch: when the card is on sale, hovering the price flips it to
@@ -119,7 +143,7 @@ export default function StoreDetail({ item, onClose }: { item: StoreItem; onClos
   const saved = (() => { const o = money(v.origPrice), p = money(v.price); return isFinite(o) && isFinite(p) && o > p ? o - p : NaN; })();
 
   return (
-    <div className="fixed inset-0 z-[330]" style={{ background: "#050506" }} onMouseMove={onMove}>
+    <div role="dialog" aria-modal="true" aria-label={v.name} className="fixed inset-0 z-40" style={{ background: "#050506" }} onMouseMove={onMove}>
       <style>{`
         @keyframes sd-kburns { from { transform: scale(1.05) translate3d(0,0,0); } to { transform: scale(1.13) translate3d(-1.6%,-1.4%,0); } }
         @keyframes sd-rise { from { opacity: 0; transform: translate3d(0, 2.4vmin, 0); } to { opacity: 1; transform: none; } }
@@ -156,7 +180,7 @@ export default function StoreDetail({ item, onClose }: { item: StoreItem; onClos
       {playing && (
         <div className="absolute inset-0 z-20" style={{ background: "#000" }}>
           <video ref={videoRef} className="h-full w-full" style={{ objectFit: "contain" }} controls autoPlay playsInline onEnded={() => setPlaying(false)} />
-          <button type="button" onClick={() => { setPlaying(false); if (videoRef.current) videoRef.current.src = ""; }}
+          <button type="button" onClick={stopTrailer} aria-label="Close trailer"
             className="absolute grid place-items-center" style={{ top: "2.4vmin", right: "2.4vmin", width: "4vmin", height: "4vmin", borderRadius: "999px", background: "rgba(20,22,26,0.7)", color: "#fff", border: `1px solid ${LINE}`, fontSize: "1.7vmin" }}>✕</button>
         </div>
       )}
@@ -193,7 +217,9 @@ export default function StoreDetail({ item, onClose }: { item: StoreItem; onClos
               )}
 
               <div className="flex items-center" style={{ gap: "1.4vmin", marginTop: "2.4vmin" }}>
-                {v.badge ? (
+                {installed ? (
+                  <span className="font-bold" style={{ fontSize: "1.9vmin", color: "#8ee0a6" }}>Installed on this PC</span>
+                ) : v.badge ? (
                   <span className="font-bold" style={{ fontSize: "1.9vmin", color: "#8ee0a6" }}>{v.badge}</span>
                 ) : v.price && isFinite(saved) ? (
                   <span className="sd-price relative inline-block" title="on sale" style={{ minHeight: "2.6vmin", cursor: "default" }}>
@@ -210,18 +236,15 @@ export default function StoreDetail({ item, onClose }: { item: StoreItem; onClos
                     {v.origPrice ? <span style={{ fontSize: "1.5vmin", color: T3, textDecoration: "line-through" }}>{v.origPrice}</span> : null}
                     <span className="font-bold" style={{ fontSize: "2.4vmin", color: v.price === "Free" ? "#8ee0a6" : T1 }}>{v.price}</span>
                   </span>
-                ) : null}
+                ) : <span style={{ fontSize: "1.5vmin", color: T2 }}>Price not listed</span>}
 
-                <a href={v.url} target="_blank" rel="noreferrer"
-                  className="inline-flex items-center rounded-full font-bold" style={{ padding: "1.05vmin 3vmin", fontSize: "1.5vmin", lineHeight: 1, gap: "0.6vmin", background: "#fafafa", color: "#0b0b0d", textDecoration: "none" }}>
-                  View in Store ↗
-                </a>
-                {v.trailer && (
-                  <button type="button" onClick={startTrailer}
-                    className="inline-flex items-center rounded-full font-bold" style={{ padding: "1.05vmin 2.4vmin", fontSize: "1.5vmin", lineHeight: 1, gap: "0.8vmin", background: "rgba(255,255,255,0.1)", border: `1px solid ${LINE}`, color: T1 }}>
-                    <span style={{ fontSize: "1.2vmin" }}>▶</span> Trailer
-                  </button>
-                )}
+                {actions.map((a, i) => (
+                  <button key={a.id} type="button" onClick={() => { setFocus(i); a.run(); }}
+                    className="inline-flex items-center rounded-full font-bold" style={{
+                      padding: "1.05vmin 2.8vmin", fontSize: "1.5vmin", lineHeight: 1, cursor: "pointer", border: `1px solid ${LINE}`,
+                      background: i === at ? "#fafafa" : "rgba(255,255,255,0.1)", color: i === at ? "#0b0b0d" : T1,
+                    }}>{a.label}</button>
+                ))}
               </div>
             </div>
 
