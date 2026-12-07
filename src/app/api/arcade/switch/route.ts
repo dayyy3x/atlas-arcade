@@ -6,7 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CEMU_HOME, EMUS, launchResponse } from "@/lib/arcadeEmulators";
+import { CEMU_HOME, EMUS, emuBlocked, launchResponse } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
 
@@ -114,7 +114,8 @@ function scan(): Game[] {
 const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
-  return Response.json({ ok: true, source: "ryujinx+cemu", games: scan().map(pub) });
+  const blocked = { switch: emuBlocked("ryujinx"), wiiu: emuBlocked("cemu") };
+  return Response.json({ ok: true, source: "ryujinx+cemu", games: scan().map((g) => ({ ...pub(g), blocked: blocked[g.platform] })) });
 }
 
 export async function POST(req: Request) {

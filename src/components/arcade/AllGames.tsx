@@ -14,6 +14,10 @@ export interface AnyGame {
   art: string | null;
   /** What choosing it does, when that isn't simply starting the game. */
   note: string | null;
+  /** Why it can't start right now, if it can't. */
+  blocked: string | null;
+  /** "store" = not on this PC, choosing it opens its Store page. */
+  kind: "game" | "store";
   favorite: boolean;
   hidden: boolean;
   run: () => void;
@@ -34,6 +38,8 @@ type Filter = "all" | "favorites" | "ready" | "blocked" | "hidden";
 const FILTERS: { id: Filter; label: string; empty: string }[] = [
   { id: "all", label: "All", empty: "No games found yet." },
   { id: "favorites", label: "Favorites", empty: "No favorites yet. Open a game's menu to add one." },
+  { id: "ready", label: "Ready to play", empty: "No games are ready to play." },
+  { id: "blocked", label: "Can't start", empty: "Nothing is blocked." },
   { id: "hidden", label: "Hidden", empty: "No hidden games." },
 ];
 
@@ -63,6 +69,8 @@ export default function AllGames({
     return games.filter((g) => {
       if (g.hidden !== (filter === "hidden")) return false;
       if (filter === "favorites" && !g.favorite) return false;
+      if (filter === "ready" && (g.blocked || g.kind === "store")) return false;
+      if (filter === "blocked" && !g.blocked) return false;
       const hay = fold(`${g.name} ${g.platform}`);
       return words.every((w) => hay.includes(w));
     });
@@ -157,18 +165,20 @@ export default function AllGames({
                 onContextMenu={(e) => { e.preventDefault(); setAt(n); setZone("grid"); openMenu(g); }}
               >
                 <button type="button" onClick={() => { setAt(n); setZone("grid"); g.run(); }} className="block w-full text-left"
-                  aria-label={[g.name, g.platform, g.note].filter(Boolean).join(", ")}
+                  aria-label={[g.name, g.platform, g.blocked ? `can't start: ${g.blocked}` : g.note].filter(Boolean).join(", ")}
                   style={{ borderRadius: "1.2vmin", overflow: "hidden", cursor: "pointer", background: "#181a21", border: `2px solid ${on ? "#fff" : "transparent"}` }}>
                   <span className="relative block" style={{ aspectRatio: "4 / 3", background: "#262a34" }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     {g.art && <img src={g.art} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover"
+                      style={{ opacity: g.blocked ? 0.45 : 1 }}
                       onError={(e) => { e.currentTarget.style.display = "none"; }} />}
                   </span>
                   <span className="block" style={{ padding: "1vmin 1.2vmin 1.2vmin" }}>
                     <span className="block truncate" style={{ fontSize: "1.6vmin", fontWeight: 600 }}>{g.name}</span>
                     <span className="block truncate" style={{ marginTop: "0.3vmin", fontSize: "1.35vmin", color: "#b4b4bd" }}>
-                      {[g.platform, g.note].filter(Boolean).join(" · ")}
+                      {[g.platform, g.blocked ? null : g.note].filter(Boolean).join(" · ")}
                     </span>
+                    {g.blocked && <span className="block" style={{ marginTop: "0.3vmin", fontSize: "1.35vmin", color: "#fbbf24" }}>{g.blocked}</span>}
                   </span>
                 </button>
                 {g.favorite && <span aria-label="Favorite" className="absolute" style={{ left: "1vmin", top: "0.8vmin", fontSize: "2vmin", color: "#ffd75e", textShadow: "0 0 0.8vmin #000" }}>★</span>}
