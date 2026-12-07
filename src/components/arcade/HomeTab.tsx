@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePoll, REFRESH } from "@/lib/usePoll";
 import ClockMark from "./ClockMark";
+import type { AnyGame } from "./AllGames";
 
 export type Game = {
   appid: string; name: string; sizeGb: number; lastPlayed: number;
@@ -72,7 +73,7 @@ export const HOME_RIGHT_N = COMMUNITY_N + HOME_RECENT_N;
 export const homeFarRows = (friendCount: number) => 1 + friendCount;   // row 0 = profile
 export const homeCentreRow = (trendN: number) => [1, trendN];
 /** What the controller needs from this screen: only Home knows what it is showing. */
-export interface HomeApi { featured: () => Game | undefined; openNews: (i: number) => void }
+export interface HomeApi { playFeatured: () => void; openNews: (i: number) => void }
 export type HomeFocus = { on: boolean; c: number; r: number; s: number };
 
 // ── freshness tell ──────────────────────────────────────────────────
@@ -161,7 +162,7 @@ function SectionHead({ title, action, right, onAction }: { title: string; action
   );
 }
 
-export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
+export default function HomeTab({ apiRef, rail, lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
   // Real Steam account + real Steam news for the installed games.
   const [news, setNews] = useState<NewsItem[]>([]);
   const [newsFresh, setNewsFresh] = useState<Live | null>(null);
@@ -220,14 +221,19 @@ export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, o
     return () => clearInterval(t);
   }, [spotlight.length, railFocused]);
 
-  // Map the spotlight pick back to its index in the full library so the rail
-  // and hero stay in agreement.
-  const spotIdx = Math.max(0, lib.indexOf(spotlight[spot % Math.max(1, spotlight.length)]));
-  const fIdx = railFocused ? col : spotIdx;
-  const featured = lib[fIdx] ?? lib[0];
+  // The hero shows the focused card, or the rotating pick. Steam games bring their own
+  // wide art and details; games from other consoles show what they have.
+  const steamOf = (key?: string) => lib.find((g) => `steam:${g.appid}` === key);
+  const detailOf = (g: AnyGame) => { const s = steamOf(g.key); return s ? `${s.sizeGb} GB · ${ago(s.lastPlayed)}` : g.platform; };
+  const spotIdx = spot % Math.max(1, spotlight.length);
+  const picked = railFocused ? rail[col] : undefined;
+  const steamPick = picked ? steamOf(picked.key) : spotlight[spotIdx];
+  const featured = steamPick
+    ? { key: steamPick.appid, name: steamPick.name, art: steamPick.hero, detail: `${steamPick.sizeGb} GB installed · played ${ago(steamPick.lastPlayed)}`, run: () => onLaunch(steamPick) }
+    : picked ? { key: picked.key, name: picked.name, art: picked.art ?? "", detail: picked.platform, run: picked.run } : null;
   useEffect(() => {
     apiRef.current = {
-      featured: () => featured,
+      playFeatured: () => featured?.run(),
       openNews: (i) => { const u = news[i]?.url; if (u) window.open(u, "_blank", "noopener"); },
     };
     return () => { apiRef.current = null; };
@@ -248,10 +254,10 @@ export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, o
     el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [focus.on, focus.c, focus.r]);
 
-  if (!lib.length) {
+  if (!featured) {
     return (
       <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 grid place-items-center" style={{ color: T3, fontSize: "1.4vmin" }}>
-        Reading your library…
+        {rail.length ? "Choose a game below" : "Reading your library…"}
       </div>
     );
   }
@@ -374,16 +380,16 @@ export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, o
 
         {/* featured hero — real Steam hero art, auto-scrolling */}
         <div className="relative overflow-hidden rounded-[2vmin]" style={{ flex: "1 1 0%", minHeight: "18vmin", border: `1px solid ${LINE}` }}>
-          <div key={featured.appid} className="absolute inset-0" style={{ ...img(featured.hero, featured.name), animation: "axFade .5s ease" }} />
+          <div key={featured.key} className="absolute inset-0" style={{ ...img(featured.art, featured.name), animation: "axFade .5s ease" }} />
           <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, rgba(0,0,0,0.92) 6%, rgba(0,0,0,0.35) 55%, rgba(0,0,0,0.15))" }} />
           <div className="absolute inset-x-0 bottom-0 h-2/3" style={{ background: "linear-gradient(to top, rgba(0,0,0,0.92), transparent)" }} />
           <div className="absolute left-[2vmin] top-[1.8vmin] rounded-full font-semibold" style={{ padding: "0.5vmin 1.3vmin", fontSize: "1.1vmin", lineHeight: 1, background: "rgba(255,255,255,0.9)", color: "#0b0b0d" }}>Featured</div>
           <div className="absolute bottom-[2vmin] left-[2.2vmin] max-w-[62%]">
             <div className="text-[3.4vmin] font-bold leading-[1.05]">{featured.name}</div>
             <p className="mt-[0.8vmin] text-[1.25vmin]" style={{ color: T2 }}>
-              {featured.sizeGb} GB installed · played {ago(featured.lastPlayed)}
+              {featured.detail}
             </p>
-            <button type="button" onClick={() => onLaunch(featured)}
+            <button type="button" onClick={featured.run}
               className={`${fx(1, 0)} inline-flex items-center rounded-full font-bold`}
               style={{ marginTop: "1.7vmin", padding: "1.05vmin 3.2vmin", fontSize: "1.55vmin", lineHeight: 1, gap: "0.7vmin", background: "#fafafa", color: "#0b0b0d" }}>
               <span style={{ fontSize: "1.2vmin", lineHeight: 1 }}>▶</span>Play
@@ -391,28 +397,28 @@ export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, o
           </div>
           {/* auto-scroll position dots */}
           <div className="absolute bottom-[2vmin] right-[2vmin] flex" style={{ gap: "0.5vmin" }}>
-            {lib.slice(0, 8).map((_, i) => (
-              <span key={i} style={{ width: i === fIdx % 8 ? "1.6vmin" : "0.5vmin", height: "0.5vmin", borderRadius: "999px", background: i === fIdx % 8 ? "#fafafa" : "rgba(255,255,255,0.3)", transition: "width .3s ease, background .3s ease" }} />
+            {!railFocused && spotlight.map((_, i) => (
+              <span key={i} style={{ width: i === spotIdx ? "1.6vmin" : "0.5vmin", height: "0.5vmin", borderRadius: "999px", background: i === spotIdx ? "#fafafa" : "rgba(255,255,255,0.3)", transition: "width .3s ease, background .3s ease" }} />
             ))}
           </div>
         </div>
 
         {/* your library rail */}
         <div className="flex-none">
-          <SectionHead title="Your Library" action="See More" onAction={onSeeMore} />
+          <SectionHead title={rail[0]?.favorite ? "Favorites and Library" : "Your Library"} action="See All" onAction={onSeeMore} />
           <div className="overflow-hidden" style={{
             maskImage: "linear-gradient(to right, #000 86%, transparent 99%)",
             WebkitMaskImage: "linear-gradient(to right, #000 86%, transparent 99%)",
           }}>
             <div className="flex transition-transform duration-300 ease-out" style={{ gap: "1.4vmin", transform: `translateX(${shift}vmin)`, paddingTop: "1.3vmin", paddingBottom: "1.3vmin" }}>
-              {lib.map((g, i) => {
+              {rail.map((g, i) => {
                 const foc = i === col;
                 return (
-                  <div key={g.appid} onClick={() => onLaunch(g)} className={`${fx(1, 1, i, "ax-card")} relative flex-none cursor-pointer overflow-hidden rounded-[1.4vmin]`}
-                    style={{ width: "19vmin", height: "12.5vmin", ...img(g.header, g.name), border: `1px solid ${foc ? "rgba(255,255,255,0.55)" : LINE}`, transform: foc ? "translateY(-0.6vmin)" : "none", boxShadow: foc ? "0 1.2vmin 3vmin rgba(0,0,0,0.6)" : "none" }}>
+                  <div key={g.key} onClick={g.run} className={`${fx(1, 1, i, "ax-card")} relative flex-none cursor-pointer overflow-hidden rounded-[1.4vmin]`}
+                    style={{ width: "19vmin", height: "12.5vmin", ...img(g.art ?? "", g.name), border: `1px solid ${foc ? "rgba(255,255,255,0.55)" : LINE}`, transform: foc ? "translateY(-0.6vmin)" : "none", boxShadow: foc ? "0 1.2vmin 3vmin rgba(0,0,0,0.6)" : "none" }}>
                     <div className="absolute inset-x-0 bottom-0" style={{ padding: "1.1vmin 1.2vmin", background: "linear-gradient(to top, rgba(0,0,0,0.94), transparent)" }}>
-                      <div className="truncate font-semibold" style={{ fontSize: "1.3vmin", lineHeight: 1.2 }}>{g.name}</div>
-                      <div className="truncate" style={{ fontSize: "1.02vmin", lineHeight: 1.3, marginTop: "0.25vmin", color: T3 }}>{g.sizeGb} GB · {ago(g.lastPlayed)}</div>
+                      <div className="truncate font-semibold" style={{ fontSize: "1.3vmin", lineHeight: 1.2 }}>{g.favorite && <span aria-label="Favorite" style={{ color: "#ffd75e" }}>★ </span>}{g.name}</div>
+                      <div className="truncate" style={{ fontSize: "1.02vmin", lineHeight: 1.3, marginTop: "0.25vmin", color: T2 }}>{detailOf(g)}</div>
                     </div>
                   </div>
                 );

@@ -21,6 +21,7 @@ import StoreTab from "./StoreTab";
 import StoreDetail, { type StoreApi } from "./StoreDetail";
 import TrophyView, { type TrophyApi } from "./TrophyView";
 import type { StoreRow, StoreItem } from "@/lib/arcadeStore";
+import type { Shelf } from "@/lib/arcadeShelf";
 import PsBootIntro from "./PsBootIntro";
 import SwitchBootIntro from "./SwitchBootIntro";
 import { armSfxUnlock, audioPrefs, onSfxBlocked, setAudioPrefs, playSfx, setSfxMuted, type Bank, type Sfx } from "@/lib/arcadeSfx";
@@ -31,6 +32,7 @@ import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string; glyph?: string };
+const EMPTY_SHELF: Shelf = { favorites: [] };
 /** A message that stays up until the player answers it. */
 type Prompt = { kind: "fail" | "ask" | "note"; title: string; msg: string; yes?: { label: string; run: () => void }; at: number };
 type RomGame = { id: string; name: string; art: string | null; system: "PS1" | "PS3" };
@@ -133,6 +135,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
   const storeApi = useRef<StoreApi | null>(null);
   const homeApi = useRef<HomeApi | null>(null);
+  const railGamesRef = useRef<AnyGame[]>([]);
   // Music and sounds are separate switches, remembered between visits.
   const [audio, setAudio] = useState(audioPrefs);
   const audioRef = useRef(audio);
@@ -155,6 +158,18 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const psLibRef = useRef(false), psLibFocusRef = useRef(0);
   useEffect(() => { psLibRef.current = psLib; }, [psLib]);
   useEffect(() => { psLibFocusRef.current = psLibFocus; }, [psLibFocus]);
+  // What the player chose about their games, saved by the server so every window agrees.
+  const [shelf, setShelf] = useState<Shelf>(EMPTY_SHELF);
+  const loadShelf = useCallback(() => {
+    fetch("/api/arcade/shelf", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (d?.ok) setShelf(d); }).catch(() => { /* keep what's on screen */ });
+  }, []);
+  useEffect(() => { loadShelf(); window.addEventListener("focus", loadShelf); return () => window.removeEventListener("focus", loadShelf); }, [loadShelf]);
+  const changeShelf = useCallback((change: Record<string, unknown>) => {
+    fetch("/api/arcade/shelf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) })
+      .then((r) => r.json())
+      .then((d) => { if (!d?.ok) throw new Error(d?.error); setShelf(d); })
+      .catch((e) => showPrompt({ kind: "fail", title: "That wasn't saved", msg: e?.message || "Arcade's server didn't answer." }));
+  }, [showPrompt]);
   // Every game from every console, with search.
   const [allOpen, setAllOpen] = useState(false);
   const allRef = useRef(false);
@@ -1019,9 +1034,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     }
     // ── HOME PAGE: full 2D focus grid across all three columns ──
     if (TABS[tabRef.current].key === "main") {
-      const g = libRef.current;
       const lens: Record<number, number[]> = {
-        1: homeCentreRow(g.length),                    // hero / trending / downloads
+        1: homeCentreRow(railGamesRef.current.length),                    // hero / trending / downloads
         2: new Array(HOME_RIGHT_N).fill(1),            // games → joins → recents
         3: new Array(homeFarRows(friendsRef.current.length)).fill(1),  // profile + friends
       };
@@ -1275,7 +1289,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       const c = hcRef.current, r = hrRef.current, s = hsRef.current;
       let pick: Game | undefined;
       if (c === 1) {
-        pick = r === 0 ? homeApi.current?.featured() : g[s];    // the featured game shown, or a library card
+        if (r === 0) homeApi.current?.playFeatured(); else railGamesRef.current[s]?.run();
+        return;
       } else if (c === 2) {
         if (r < COMMUNITY_N) { playSfx("select", "arcade"); homeApi.current?.openNews(r); return; }
         pick = g[r - COMMUNITY_N];                              // Recently Played
@@ -1362,7 +1377,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   useEffect(() => {
     let raf = 0;
-    const prev = { l: false, r: false, u: false, d: false, a: false, b: false, lb: false, rb: false, ps: false };
+    const prev = { l: false, r: false, u: false, d: false, a: false, b: false, y: false, lb: false, rb: false, ps: false };
     // Hold-to-repeat for the d-pad/stick: fire on press, then again after an
     // initial delay at a steady rate — so holding left/right keeps scrolling
     // instead of stepping one tile per press. `rep[key]` is the next-allowed
@@ -1379,7 +1394,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         const bt = (i: number) => !!gp!.buttons[i]?.pressed;
         const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
         const l = bt(14) || ax < -0.55, r = bt(15) || ax > 0.55, u = bt(12) || ay < -0.55, d = bt(13) || ay > 0.55;
-        const a = bt(0), b = bt(1), lb = bt(4), rb = bt(5), ps = bt(16);
+        const a = bt(0), b = bt(1), y = bt(3), lb = bt(4), rb = bt(5), ps = bt(16);
         if (ps && !prev.ps) { toggleCc(); Object.assign(prev, { l, r, u, d, a, b, lb, rb, ps }); raf = requestAnimationFrame(loop); return; }
         if (ccRef.current) {
           // Control Center swallows input while it's up.
@@ -1402,9 +1417,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         dir(d, "d", 0, 1);
         if (a && !prev.a) select();
         if (b && !prev.b) back();
+        if (y && !prev.y && allRef.current && !promptRef.current) allApi.current?.menu();
         if (lb && !prev.lb) shoulder(-1);
         if (rb && !prev.rb) shoulder(1);
-        Object.assign(prev, { l, r, u, d, a, b, lb, rb, ps });
+        Object.assign(prev, { l, r, u, d, a, b, y, lb, rb, ps });
       }
       raf = requestAnimationFrame(loop);
     };
@@ -1424,6 +1440,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       else if (k === "ArrowUp") { e.preventDefault(); move(0, -1); }
       else if (k === "Enter" || k === " ") { e.preventDefault(); select(); }
       else if (k === "Escape" || k === "Backspace") { e.preventDefault(); back(); }
+      else if (k === "m" && allRef.current) allApi.current?.menu();
       else if (k === "/") { e.preventDefault(); if (!promptRef.current && !healthRef.current) openAll(true); }
       else if (k === "c" && !e.ctrlKey && !e.metaKey) toggleCc();
       else if (k === "]" || k === "e") shoulder(1);
@@ -1503,7 +1520,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     };
   }, [move]);
 
-  const allGames: AnyGame[] = [
+  const everyGame: Omit<AnyGame, "favorite">[] = [
     ...lib.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", art: g.header, note: null, run: () => launchGame(g) })),
     ...xbGames.map((g) => ({ key: `xbox:${g.id}`, name: g.name, platform: "Xbox", art: g.art, note: g.installed ? null : "Opens the Microsoft Store", run: () => launchXboxGame(g) })),
     ...swGames.map((g) => ({ key: `switch:${g.id}`, name: g.name, platform: g.platform === "wiiu" ? "Wii U" : "Switch", art: g.art, note: null, run: () => bootEmu("switch", g.platform === "wiiu" ? "Cemu" : "Ryujinx", g.id, g.name) })),
@@ -1511,7 +1528,16 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     ...ps2Games.map((g) => ({ key: `ps2:${g.id}`, name: g.name, platform: "PS2", art: g.art, note: null, run: () => launchPs2(g.id, g.name) })),
     ...ps3Games.map((g) => ({ key: `ps3:${g.id}`, name: g.name, platform: "PS3", art: g.art, note: null, run: () => bootEmu("ps3", "RPCS3", g.id, g.name) })),
     ...psnRaw.filter((g) => g.kind !== "app").map((g) => ({ key: `psn:${g.id}`, name: g.name, platform: g.platform, art: g.image, note: "Opens Remote Play", run: launchRemotePlay })),
-  ].sort((a, b) => a.name.localeCompare(b.name));
+  ];
+  const allGames: AnyGame[] = everyGame
+    .map((g) => ({ ...g, favorite: shelf.favorites.includes(g.key) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  // Home's rail: favorites from any console first, then the rest of Steam, newest played first.
+  const homeRail: AnyGame[] = [
+    ...allGames.filter((g) => g.favorite),
+    ...lib.flatMap((s) => allGames.find((g) => g.key === `steam:${s.appid}` && !g.favorite) ?? []),
+  ];
+  useEffect(() => { railGamesRef.current = homeRail; });
 
   const heroTitle = row === 1 && games[col] ? games[col] : active.name;
   const heroSub = active.key === "store"
@@ -1611,7 +1637,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         }}
         onClose={() => { psLibRef.current = false; setPsLib(false); playSfx("back"); }} />
 
-      {allOpen && <AllGames apiRef={allApi} games={allGames} onClose={() => openAll(false)} />}
+      {allOpen && <AllGames apiRef={allApi} games={allGames} onClose={() => openAll(false)}
+        onFavorite={(g, on) => changeShelf({ op: "favorite", key: g.key, on })} />}
 
       <ControlCenter open={cc} slots={ccChips} focus={ccFocus}
         onFocus={(i) => { ccFocusRef.current = i; setCcFocus(i); }}
@@ -1665,7 +1692,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           onOpen={openStoreDetail}
           onFocus={(rail: number, c: number) => { stRailRef.current = rail; setStRail(rail); colRef.current = c; setCol(c); setRow(1); }} />
       ) : active.key === "main" ? (
-        <HomeTab apiRef={homeApi} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
+        <HomeTab apiRef={homeApi} rail={homeRail} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
       <>
       {/* hero */}
