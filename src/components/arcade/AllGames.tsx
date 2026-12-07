@@ -14,12 +14,14 @@ export interface AnyGame {
   art: string | null;
   /** What choosing it does, when that isn't simply starting the game. */
   note: string | null;
+  favorite: boolean;
   run: () => void;
 }
 
 export interface AllGamesApi {
   move: (dx: number, dy: number) => void;
   select: () => void;
+  menu: () => void;
   /** true = something on top was closed, stay here. */
   back: () => boolean;
 }
@@ -27,36 +29,58 @@ export interface AllGamesApi {
 const COLS = 6;
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ™®©]/g, "").toLowerCase();
 
+type Filter = "all" | "favorites" | "ready" | "blocked" | "hidden";
+const FILTERS: { id: Filter; label: string; empty: string }[] = [
+  { id: "all", label: "All", empty: "No games found yet." },
+  { id: "favorites", label: "Favorites", empty: "No favorites yet. Open a game's menu to add one." },
+];
+
 export default function AllGames({
   apiRef, games, onClose,
+  onFavorite,
 }: {
   apiRef: RefObject<AllGamesApi | null>;
   games: AnyGame[];
   onClose: () => void;
+  onFavorite: (g: AnyGame, on: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<"bar" | "grid">("grid");
   const [bar, setBar] = useState(0);
   const [at, setAt] = useState(0);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const [menuAt, setMenuAt] = useState(0);
   const search = useRef<HTMLInputElement | null>(null);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
 
   const shown = useMemo(() => {
     const words = fold(query).split(/\s+/).filter(Boolean);
     return games.filter((g) => {
+      if (filter === "favorites" && !g.favorite) return false;
       const hay = fold(`${g.name} ${g.platform}`);
       return words.every((w) => hay.includes(w));
     });
-  }, [games, query]);
+  }, [games, query, filter]);
   const i = Math.min(at, Math.max(0, shown.length - 1));
+  const menuGame = menuKey ? games.find((g) => g.key === menuKey) ?? null : null;
+  const openMenu = (g: AnyGame | undefined) => { if (g) { setMenuKey(g.key); setMenuAt(0); } };
+  const closeMenu = () => setMenuKey(null);
 
   const tools = [
+    ...FILTERS.map((f) => ({ id: f.id as string, label: f.label, on: filter === f.id, run: () => { setFilter(f.id); setAt(0); } })),
     { id: "close", label: "Close", on: false, run: onClose },
   ];
+  const choices = menuGame ? [
+    { id: "play", label: menuGame.note ?? "Play", run: () => { closeMenu(); menuGame.run(); } },
+    { id: "fav", label: menuGame.favorite ? "Remove from favorites" : "Add to favorites", run: () => { onFavorite(menuGame, !menuGame.favorite); closeMenu(); } },
+    { id: "cancel", label: "Cancel", run: closeMenu },
+  ] : [];
 
   useEffect(() => {
     apiRef.current = {
       move: (dx, dy) => {
+        if (menuGame) { setMenuAt(Math.max(0, Math.min(choices.length - 1, menuAt + dy))); return; }
         if (zone === "bar") {
           if (dy > 0) setZone("grid");
           else if (dy < 0) search.current?.focus();
@@ -70,9 +94,12 @@ export default function AllGames({
         setAt(n); cards.current[n]?.scrollIntoView({ block: "nearest" });
       },
       select: () => {
+        if (menuGame) { choices[menuAt]?.run(); return; }
         if (zone === "bar") tools[Math.min(bar, tools.length - 1)]?.run(); else shown[i]?.run();
       },
+      menu: () => { if (menuGame) closeMenu(); else if (zone === "grid") openMenu(shown[i]); },
       back: () => {
+        if (menuGame) { closeMenu(); return true; }
         return false;
       },
     };
@@ -102,6 +129,7 @@ export default function AllGames({
           }}
           style={{ width: "46vmin", padding: "1.1vmin 1.8vmin", borderRadius: "999px", fontSize: "1.8vmin", color: "#fff", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.3)" }} />
         <span role="status" style={{ fontSize: "1.6vmin", color: "#b4b4bd" }}>{shown.length} {shown.length === 1 ? "game" : "games"}</span>
+        <span className="ml-auto" style={{ fontSize: "1.5vmin", color: "#b4b4bd" }}>Ⓨ or M for options</span>
       </div>
       <div className="flex flex-none flex-wrap" style={{ gap: "1vmin", margin: "2vmin 0" }}>
         {tools.map((t, n) => (
@@ -112,7 +140,7 @@ export default function AllGames({
       <div className="flex-1 overflow-y-auto" style={{ minHeight: 0, padding: "0.6vmin 0.6vmin 4vmin" }}>
         {!shown.length && (
           <div style={{ fontSize: "1.9vmin", color: "#b4b4bd", padding: "4vmin 0" }}>
-            {query.trim() ? `Nothing matches "${query.trim()}". Try a shorter name.` : "No games found yet."}
+            {query.trim() ? `Nothing matches "${query.trim()}"${filter === "all" ? ". Try a shorter name." : " here. Try All, or a shorter name."}` : FILTERS.find((f) => f.id === filter)?.empty}
           </div>
         )}
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: "1.8vmin" }}>
@@ -120,6 +148,7 @@ export default function AllGames({
             const on = zone === "grid" && n === i;
             return (
               <div key={g.key} ref={(el) => { cards.current[n] = el; }} className="relative"
+                onContextMenu={(e) => { e.preventDefault(); setAt(n); setZone("grid"); openMenu(g); }}
               >
                 <button type="button" onClick={() => { setAt(n); setZone("grid"); g.run(); }} className="block w-full text-left"
                   aria-label={[g.name, g.platform, g.note].filter(Boolean).join(", ")}
@@ -136,11 +165,28 @@ export default function AllGames({
                     </span>
                   </span>
                 </button>
+                {g.favorite && <span aria-label="Favorite" className="absolute" style={{ left: "1vmin", top: "0.8vmin", fontSize: "2vmin", color: "#ffd75e", textShadow: "0 0 0.8vmin #000" }}>★</span>}
+                <button type="button" aria-label={`Options for ${g.name}`} onClick={() => { setAt(n); setZone("grid"); openMenu(g); }} className="absolute grid place-items-center"
+                  style={{ right: "0.8vmin", top: "0.8vmin", width: "3.4vmin", height: "3.4vmin", borderRadius: "999px", background: "rgba(0,0,0,0.65)", color: "#fff", fontSize: "2vmin", lineHeight: 1, cursor: "pointer" }}>⋯</button>
               </div>
             );
           })}
         </div>
       </div>
+
+      {menuGame && (
+        <div className="absolute inset-0 grid place-items-center" style={{ background: "rgba(0,0,0,0.7)" }} onClick={closeMenu}>
+          <div role="dialog" aria-modal="true" aria-label={`Options for ${menuGame.name}`} onClick={(e) => e.stopPropagation()}
+            style={{ width: "54vmin", padding: "2.6vmin", borderRadius: "1.6vmin", background: "#1b1e27" }}>
+            <div style={{ fontSize: "2.4vmin", fontWeight: 700 }}>{menuGame.name}</div>
+            <div style={{ margin: "0.4vmin 0 1.8vmin", fontSize: "1.5vmin", color: "#b4b4bd" }}>{menuGame.platform}</div>
+            {choices.map((c, n) => (
+              <button key={c.id} type="button" onClick={c.run} onMouseEnter={() => setMenuAt(n)} className="block w-full text-left"
+                style={{ padding: "1.2vmin 1.6vmin", borderRadius: "0.9vmin", fontSize: "1.8vmin", cursor: "pointer", background: n === menuAt ? "#fafafa" : "transparent", color: n === menuAt ? "#0a0a0b" : "#f4f4f5" }}>{c.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
