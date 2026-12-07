@@ -20,6 +20,10 @@ export async function POST(req: Request) {
   const ops: Record<string, (s: Shelf) => void> = {
     favorite: (s) => { s.favorites = put(s.favorites, key, on); },
     hide: (s) => { s.hidden = put(s.hidden, key, on); },
+    rename: (s) => {
+      const name = String(b.name ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+      if (name) s.names[key] = name; else delete s.names[key];
+    },
     "clear-history": (s) => { s.history = []; },
   };
   const op = String(b.op ?? "");

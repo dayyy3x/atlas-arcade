@@ -23,6 +23,8 @@ export interface AnyGame {
   /** Unix seconds, 0 = never. */
   lastPlayed: number;
   lastError: string | null;
+  /** The name before it was changed, if it was. */
+  originalName: string | null;
   run: () => void;
 }
 
@@ -53,6 +55,7 @@ export default function AllGames({
   onHide,
   onClearHistory,
   onRescan, scanning, problems,
+  onRename,
 }: {
   apiRef: RefObject<AllGamesApi | null>;
   games: AnyGame[];
@@ -64,6 +67,8 @@ export default function AllGames({
   scanning: boolean;
   /** Folders or services the last scan couldn't read. */
   problems: string[];
+  /** An empty name puts the original back. */
+  onRename: (g: AnyGame, name: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<"bar" | "grid">("grid");
@@ -73,6 +78,7 @@ export default function AllGames({
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState(0);
   const [sureClear, setSureClear] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const search = useRef<HTMLInputElement | null>(null);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -90,7 +96,7 @@ export default function AllGames({
   const i = Math.min(at, Math.max(0, shown.length - 1));
   const menuGame = menuKey ? games.find((g) => g.key === menuKey) ?? null : null;
   const openMenu = (g: AnyGame | undefined) => { if (g) { setMenuKey(g.key); setMenuAt(0); } };
-  const closeMenu = () => setMenuKey(null);
+  const closeMenu = () => { setMenuKey(null); setRenaming(null); };
 
   const tools = [
     ...FILTERS.map((f) => ({ id: f.id as string, label: f.label, on: filter === f.id, run: () => { setFilter(f.id); setAt(0); } })),
@@ -101,6 +107,8 @@ export default function AllGames({
   const choices = menuGame ? [
     { id: "play", label: menuGame.note ?? "Play", run: () => { closeMenu(); menuGame.run(); } },
     { id: "fav", label: menuGame.favorite ? "Remove from favorites" : "Add to favorites", run: () => { onFavorite(menuGame, !menuGame.favorite); closeMenu(); } },
+    { id: "rename", label: "Change name", run: () => setRenaming(menuGame.name) },
+    ...(menuGame.originalName ? [{ id: "reset", label: `Use original name: ${menuGame.originalName}`, run: () => { onRename(menuGame, ""); closeMenu(); } }] : []),
     { id: "hide", label: menuGame.hidden ? "Show this game again" : "Hide this game", run: () => { onHide(menuGame, !menuGame.hidden); closeMenu(); } },
     { id: "cancel", label: "Cancel", run: closeMenu },
   ] : [];
@@ -216,6 +224,14 @@ export default function AllGames({
             <div style={{ fontSize: "2.4vmin", fontWeight: 700 }}>{menuGame.name}</div>
             <div style={{ margin: "0.4vmin 0 1.8vmin", fontSize: "1.5vmin", color: "#b4b4bd" }}>{menuGame.platform}</div>
             {menuGame.lastError && <div style={{ marginBottom: "1.6vmin", fontSize: "1.5vmin", color: "#fbbf24" }}>Last time: {menuGame.lastError}</div>}
+            {renaming !== null && (
+              <form className="flex" style={{ gap: "1vmin", marginBottom: "1.6vmin" }} onSubmit={(e) => { e.preventDefault(); const n = renaming.trim(); if (n) { onRename(menuGame, n); closeMenu(); } }}>
+                <input autoFocus aria-label="New name" value={renaming} maxLength={100} onChange={(e) => setRenaming(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setRenaming(null); } }}
+                  style={{ flex: 1, minWidth: 0, padding: "1.1vmin 1.4vmin", borderRadius: "0.8vmin", fontSize: "1.7vmin", color: "#fff", background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.35)" }} />
+                <button type="submit" disabled={!renaming.trim()} style={{ padding: "1.1vmin 2vmin", borderRadius: "0.8vmin", fontSize: "1.6vmin", fontWeight: 700, background: "#fafafa", color: "#0a0a0b", cursor: "pointer" }}>Save</button>
+              </form>
+            )}
             {choices.map((c, n) => (
               <button key={c.id} type="button" onClick={c.run} onMouseEnter={() => setMenuAt(n)} className="block w-full text-left"
                 style={{ padding: "1.2vmin 1.6vmin", borderRadius: "0.9vmin", fontSize: "1.8vmin", cursor: "pointer", background: n === menuAt ? "#fafafa" : "transparent", color: n === menuAt ? "#0a0a0b" : "#f4f4f5" }}>{c.label}</button>
