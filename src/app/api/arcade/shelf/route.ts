@@ -39,6 +39,7 @@ export async function POST(req: Request) {
   const ops: Record<string, (s: Shelf) => void> = {
     wish: (s) => { if (wish) s.wishlist = [...(on ? [wish] : []), ...s.wishlist.filter((w) => w.id !== wish.id)].slice(0, WISH_MAX); },
     favorite: (s) => { s.favorites = put(s.favorites, key, on); },
+    "off-profile": (s) => { s.offProfile = put(s.offProfile, key, on); },
     hide: (s) => { s.hidden = put(s.hidden, key, on); },
     rename: (s) => {
       const name = String(b.name ?? "").replace(/\s+/g, " ").trim().slice(0, 100);

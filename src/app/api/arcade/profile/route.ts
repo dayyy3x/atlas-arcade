@@ -3,7 +3,10 @@
 // the avatar is Steam's own on-disk cache, served back via /api/arcade/avatar.
 
 import { execFile } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { steamRoot, currentUser, freshness, faultInjected } from "@/lib/steamLocal";
+import { parseProfilePage, recentGames, type PublicProfile } from "@/lib/steamProfile";
 
 export const dynamic = "force-dynamic";
 
@@ -16,11 +19,31 @@ const TTL = 15 * 60_000;
 // DID resolve so a rate-limited scrape never blanks level/badge/background.
 let lastDeco: Record<string, string> | null = null;
 let lastDecoAt = 0;
+let lastPage: PublicProfile | null = null;
+// The last page that worked, kept on disk so a restart or a busy Steam never blanks the profile.
+const SAVED = process.env.ARCADE_PROFILE_FILE || join(process.cwd(), ".arcade-profile.json");
+let loadedFor = "";
+// Steam answers "too many requests" for a while once annoyed, so a refusal earns a pause.
+const PAUSE = 5 * 60_000;
+let triedAt = 0;
+function restore(steamId: string) {
+  if (loadedFor === steamId) return;
+  loadedFor = steamId; lastDeco = null; lastPage = null; cache = null;
+  try {
+    const j = JSON.parse(readFileSync(SAVED, "utf8"));
+    if (j?.steamId === steamId && j.page && j.deco) { lastPage = j.page; lastDeco = j.deco; lastDecoAt = Number(j.at) || 0; }
+  } catch { /* nothing saved yet */ }
+}
 
 export async function GET(req: Request) {
   const forceFail = faultInjected(req);
+  const who = steamRoot();
+  const me = who ? currentUser(who) : null;
+  if (me) restore(me.steamId);
   if (!forceFail && cache && Date.now() - cache.at < TTL) {
-    return Response.json({ ...(cache.data as object), ...freshness("mixed", cache.at) });
+    // Recent activity is on this PC, so it's read fresh even when the page is cached.
+    const root = steamRoot(), u = root ? currentUser(root) : null;
+    return Response.json({ ...(cache.data as object), ...(root && u ? { recent: await recentGames(root, u.steamId) } : {}), ...freshness("mixed", cache.at) });
   }
 
   const root = steamRoot();
@@ -60,22 +83,27 @@ export async function GET(req: Request) {
   const deco: Record<string, string> = {};
   try {
     if (forceFail) throw new Error("forced fetch failure (__failFetch)");
+    if (Date.now() - triedAt < PAUSE) throw new Error("waiting before asking Steam again");
     const html = await new Promise<string>((resolve, reject) => {
       execFile("curl", [
         "-s", "--compressed", "--max-time", "12",
         "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
-        `https://steamcommunity.com/profiles/${u.steamId}/`,
+        `https://steamcommunity.com/profiles/${u.steamId}/?l=english`,
       ], { maxBuffer: 8 * 1024 * 1024, timeout: 15_000 }, (err, stdout) => {
         if (err) reject(err); else resolve(stdout);
       });
     });
+
+    // An error page is still HTML, and parts of it look like a profile.
+    if (!/class="[^"]*\bprofile_page\b/.test(html)) { triedAt = Date.now(); throw new Error("Steam didn't send the profile"); }
+    lastPage = parseProfilePage(html);
 
     // Level — anchor on the persona_level label so friends' levels don't win.
     const lvl = html.match(/persona_level">Level[\s\S]{0,200}?friendPlayerLevelNum">(\d+)</)?.[1];
     if (lvl) deco.level = lvl;
 
     // Animated avatar frame (sits over the avatar, like Steam).
-    const frame = html.match(/profile_avatar_frame[\s\S]{0,600}?<img src="([^"]+)"/)?.[1];
+    const frame = html.match(/profile_avatar_frame[\s\S]{0,900}?<img src="([^"]+)"/)?.[1];
     if (frame) deco.avatarFrame = frame;
 
     // Animated profile background.
@@ -108,10 +136,17 @@ export async function GET(req: Request) {
   } else if (deco.level || deco.bgWebm || deco.badgeName) {
     lastDeco = { ...deco };
     lastDecoAt = Date.now();
+    try { writeFileSync(SAVED, JSON.stringify({ steamId: u.steamId, at: lastDecoAt, deco, page: lastPage }), "utf8"); } catch { /* it's only a convenience */ }
   }
 
   const payload = {
     ok: true,
+    status: lastPage?.status ?? null,
+    badges: lastPage?.badges ?? [],
+    counts: lastPage?.counts ?? {},
+    topFriends: lastPage?.friends ?? [],
+    artwork: lastPage?.artwork ?? [],
+    recent: await recentGames(root, u.steamId),
     level: deco.level ? Number(deco.level) : null,
     avatarFrame: deco.avatarFrame ?? null,
     bgWebm: deco.bgWebm ?? null,

@@ -13,7 +13,7 @@ import AllGames, { type AllGamesApi, type AnyGame } from "./AllGames";
 import HomeTab, { COMMUNITY_N, HOME_RECENT_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
 import BrandMark from "./BrandMark";
 import RailButton, { RAIL_ICONS, RailStyles } from "./RailButton";
-import ProfileView, { type FullProfile } from "./ProfileView";
+import ProfileView, { type FullProfile, type ProfileApi } from "./ProfileView";
 import PlayStationTab, { type PsTile } from "./PlayStationTab";
 import XboxNxeTab, { type XboxGame } from "./XboxNxeTab";
 import SwitchTab, { type SwitchGame } from "./SwitchTab";
@@ -33,7 +33,7 @@ import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
 
 type Tab = { key: string; name: string; logo: string | null; color: string };
-const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], names: {}, history: [], wishlist: [] };
+const EMPTY_SHELF: Shelf = { favorites: [], hidden: [], names: {}, history: [], wishlist: [], offProfile: [] };
 /** A console's list the way the player wants it: hidden games gone, changed names applied. */
 function dress<T extends { name: string }>(list: T[], key: (g: T) => string, shelf: Shelf): T[] {
   return list.filter((g) => !shelf.hidden.includes(key(g))).map((g) => { const name = shelf.names[key(g)]; return name ? { ...g, name } : g; });
@@ -141,6 +141,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
   const storeApi = useRef<StoreApi | null>(null);
   const storeTabApi = useRef<StoreTabApi | null>(null);
+  const profileApi = useRef<ProfileApi | null>(null);
   const homeApi = useRef<HomeApi | null>(null);
   const railGamesRef = useRef<AnyGame[]>([]);
   const recentRef = useRef<AnyGame[]>([]);
@@ -1042,7 +1043,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (allRef.current) { allApi.current?.move(dx, dy); playSfx("nav", "arcade"); return; }
     if (trophiesRef.current) { if (dy) trophyApi.current?.move(dy); return; }
     if (storeDetailRef.current) { if (dx) storeApi.current?.move(dx > 0 ? 1 : -1); return; }
-    if (launchRef.current !== null || profileRef.current) return;
+    if (launchRef.current !== null) return;
+    if (profileRef.current) { if (dy) profileApi.current?.scroll(dy); return; }
     // SIDEBAR focused: up/down walks the highlight, right commits it and steps
     // into the content. Nothing opens until you commit.
     if (rowRef.current === 0) {
@@ -1757,7 +1759,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
 
       {showProfile && (
-        <ProfileView profile={profile} lib={lib} friends={friends} fresh={profileFresh} onRetry={loadProfile} onClose={() => setShowProfile(false)} onLaunch={launchGame} />
+        <ProfileView apiRef={profileApi} profile={profile} lib={libAll} fresh={profileFresh}
+          hidden={shelf.offProfile} onHide={(key, on) => changeShelf({ op: "off-profile", key, on })} onRetry={loadProfile} onClose={() => setShowProfile(false)} onLaunch={launchGame} />
       )}
 
       {storeDetail && <StoreDetail key={storeDetail.id} item={storeDetail} installed={storeInstalled(storeDetail.id)} apiRef={storeApi}

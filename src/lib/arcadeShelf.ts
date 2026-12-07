@@ -19,6 +19,8 @@ export interface Shelf {
   history: Played[];
   /** Newest first. Arcade's own list; it never touches the stores' wishlists. */
   wishlist: StoreItem[];
+  /** Games kept off the profile screen. */
+  offProfile: string[];
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -36,6 +38,7 @@ export function readShelf(): Shelf {
     names: Object.fromEntries(Object.entries(j.names ?? {}).filter(([, v]) => typeof v === "string")),
     history: Array.isArray(j.history) ? j.history : [],
     wishlist: Array.isArray(j.wishlist) ? j.wishlist : [],
+    offProfile: strings(j.offProfile),
   };
 }
 
