@@ -18,7 +18,7 @@ const E_DRIVE = (process.env.ARCADE_CEMU_DRIVE ?? "C:");
 
 export const dynamic = "force-dynamic";
 
-const CDN = "https://cdn.cloudflare.steamstatic.com/steam/apps";
+const art = (appid: string, kind: string) => `/api/arcade/steamart?app=${appid}&kind=${kind}`;
 
 function steamRoot(): string | null {
   // Steam records its own install path in the registry.
@@ -92,10 +92,10 @@ export async function GET() {
           appid, name, bytes,
           sizeGb: Math.round((bytes / 1024 ** 3) * 10) / 10,
           lastPlayed: Number(pick("LastPlayed")) || 0,
-          portrait: `${CDN}/${appid}/library_600x900.jpg`,
-          hero: `${CDN}/${appid}/library_hero.jpg`,
-          header: `${CDN}/${appid}/header.jpg`,
-          logo: `${CDN}/${appid}/logo.png`,
+          portrait: art(appid, "portrait"),
+          hero: art(appid, "hero"),
+          header: art(appid, "header"),
+          logo: art(appid, "logo"),
         });
       } catch { /* skip unreadable manifest */ }
     }

@@ -71,7 +71,7 @@ export async function GET(req: Request) {
         url: String(n.url ?? ""),
         source: String(n.feedlabel ?? "Steam"),
         date: Number(n.date) || 0,
-        capsule: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/capsule_231x87.jpg`,
+        capsule: `/api/arcade/steamart?app=${g.appid}&kind=header`,
       }));
     } catch { return []; }
   }));

@@ -60,7 +60,7 @@ export async function GET() {
         const toDl = Number(pick("BytesToDownload")) || 0;
         const done = Number(pick("BytesDownloaded")) || 0;
         const lastUpdated = Number(pick("LastUpdated")) || 0;
-        const capsule = `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/capsule_231x87.jpg`;
+        const capsule = `/api/arcade/steamart?app=${appid}&kind=header`;
         installed.push({ appid, name, last: Number(pick("LastPlayed")) || 0 });
 
         // Actively moving bytes.
@@ -107,7 +107,7 @@ export async function GET() {
       if (!n?.title) return null;
       return {
         id: `news-${g.appid}-${n.date}`, kind: "news" as const, appid: g.appid,
-        capsule: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/capsule_231x87.jpg`,
+        capsule: `/api/arcade/steamart?app=${g.appid}&kind=header`,
         ts: Number(n.date) || 0,
         title: String(n.title),
         detail: `${g.name} · ${String(n.feedlabel ?? "Steam")}`,
