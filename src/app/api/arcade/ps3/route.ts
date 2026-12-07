@@ -3,19 +3,16 @@
 // the RPCS3 dev_flash, so unlike PS1 there is no BIOS gate here. Mirrors the
 // PS1 route: nothing is fetched — this only lists and launches what's on disk.
 
-import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { EMUS, launchResponse, isOlderPlayStationIso } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
 
 const GAMES_DIR = (process.env.ARCADE_PS3_GAMES ?? "C:\\Games\\PS3");
-const RPCS3_EXE = (process.env.ARCADE_RPCS3_EXE ?? "C:\\Emulators\\RPCS3\\rpcs3.exe");
-const RPCS3_PROC = "rpcs3";
 const ART_DIR = join(process.cwd(), "public", "arcade", "roms");
 
-type Game = { id: string; name: string; art: string | null; system: "PS3"; file: string };
+type Game = { id: string; name: string; art: string | null; system: "PS3"; file: string; /** Why it can't start, if it can't. */ blocked: string | null };
 
 function cleanName(base: string): string {
   return base.replace(/\s*\([^)]*\)/g, "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim() || base;
@@ -83,103 +80,38 @@ function scan(): Game[] {
       const id = slug(name);
       if (seen.has(id)) continue;
       seen.add(id);
-      games.push({ id, name, art: ensureArt(id, eboot), system: "PS3", file: eboot });
+      games.push({ id, name, art: ensureArt(id, eboot), system: "PS3", file: eboot, blocked: null });
     } else if (top.toLowerCase().endsWith(".iso")) {
       const name = cleanName(top.replace(/\.iso$/i, ""));
       const id = slug(name);
       if (seen.has(id)) continue;
       seen.add(id);
-      games.push({ id, name, art: artFor(id), system: "PS3", file: p });
+      games.push({ id, name, art: artFor(id), system: "PS3", file: p,
+        blocked: isOlderPlayStationIso(p) ? "This is a PS1 or PS2 disc, so RPCS3 can't run it. It's in the PS3 games folder by mistake." : null });
     }
   }
   games.sort((a, b) => a.name.localeCompare(b.name));
   return games;
 }
 
-// Same launch discipline as the Switch/PS1 routes: go through Start-Process (a
-// direct spawn kills the emulator), a non-detached PowerShell that hands the
-// emulator off as an independent session process, then AttachThreadInput to pull
-// its window in front of Arcade. Kill any running RPCS3 first so a second boot never
-// fights the first over the single config/HLE state.
-function launch(file: string) {
-  const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
-  const args = ["--no-gui", file];
-  const line = args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
-  const ps = `
-$ErrorActionPreference='SilentlyContinue'
-$existing = Get-Process ${q(RPCS3_PROC)} -ErrorAction SilentlyContinue
-if ($existing) { $existing | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2000 }
-Start-Process -FilePath ${q(RPCS3_EXE)} -ArgumentList ${q(line)}
-Add-Type @"
-using System;using System.Runtime.InteropServices;
-public class Fg{
- [DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);
- [DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int c);
- [DllImport("user32.dll")]public static extern bool BringWindowToTop(IntPtr h);
- [DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();
- [DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr pid);
- [DllImport("kernel32.dll")]public static extern uint GetCurrentThreadId();
- [DllImport("user32.dll")]public static extern bool AttachThreadInput(uint a,uint b,bool c);
- [DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int cx,int cy,uint flags);
- [DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);
- [DllImport("user32.dll")]public static extern void keybd_event(byte vk,byte scan,uint flags,IntPtr extra);
-}
-"@
-function Force-Front($h){
- if([Fg]::IsIconic($h)){ [Fg]::ShowWindow($h,9)|Out-Null } else { [Fg]::ShowWindow($h,5)|Out-Null }
- $fg=[Fg]::GetForegroundWindow()
- $a=[Fg]::GetWindowThreadProcessId($fg,[IntPtr]::Zero)
- $b=[Fg]::GetCurrentThreadId()
- [Fg]::AttachThreadInput($a,$b,$true)|Out-Null
- [Fg]::keybd_event(0x12,0,0,[IntPtr]::Zero)
- [Fg]::keybd_event(0x12,0,2,[IntPtr]::Zero)
- [Fg]::BringWindowToTop($h)|Out-Null
- [Fg]::SetForegroundWindow($h)|Out-Null
- $flags=0x0001 -bor 0x0002 -bor 0x0040
- [Fg]::SetWindowPos($h,([IntPtr](-1)),0,0,0,0,$flags)|Out-Null
- [Fg]::SetWindowPos($h,([IntPtr](-2)),0,0,0,0,$flags)|Out-Null
- [Fg]::AttachThreadInput($a,$b,$false)|Out-Null
-}
-$h=[IntPtr]::Zero
-for($i=0;$i -lt 180;$i++){
- $p=Get-Process -Name '${RPCS3_PROC}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
- if($p){ $h=$p.MainWindowHandle; break }
- Start-Sleep -Milliseconds 250
-}
-if($h -ne [IntPtr]::Zero){
- for($j=0;$j -lt 10;$j++){
-  $p=Get-Process -Name '${RPCS3_PROC}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-  if($p){ Force-Front $p.MainWindowHandle }
-  Start-Sleep -Milliseconds 400
- }
-}`;
-  const scriptFile = join(tmpdir(), `arcade-ps3-launch-${process.pid}-${Date.now()}.ps1`);
-  writeFileSync(scriptFile, `${ps}\nRemove-Item -LiteralPath '${scriptFile.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue\n`, "utf8");
-  spawn("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptFile],
-    { stdio: "ignore", windowsHide: true });
-}
+/** What the page gets: everything but the path on disk. */
+const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
-  return Response.json({ ok: true, source: "rpcs3", games: scan() });
+  return Response.json({ ok: true, source: "rpcs3", games: scan().map(pub) });
 }
 
 export async function POST(req: Request) {
-  let id = "";
-  try { id = String((await req.json())?.id ?? "").trim(); }
+  let id = "", replace = false;
+  try { const b = await req.json(); id = String(b?.id ?? "").trim(); replace = b?.replace === true; }
   catch { return Response.json({ ok: false, error: "bad json body" }, { status: 400 }); }
   if (!id) return Response.json({ ok: false, error: "no id" }, { status: 400 });
 
-  if (!existsSync(RPCS3_EXE)) return Response.json({ ok: false, error: "RPCS3 is not installed on this PC" }, { status: 404 });
+  if (!existsSync(EMUS.rpcs3.exe)) return Response.json({ ok: false, error: "RPCS3 is not installed on this PC" }, { status: 404 });
 
   const game = scan().find((g) => g.id.toLowerCase() === id.toLowerCase());
   if (!game) return Response.json({ ok: false, error: `unknown title: ${id.slice(0, 32)}` }, { status: 404 });
 
-  try {
-    launch(game.file);
-    return Response.json({ ok: true, id: game.id, name: game.name });
-  } catch (e) {
-    const msg = String((e as Error)?.message ?? e);
-    console.error(`[arcade/ps3] boot ${game.id} failed:`, msg);
-    return Response.json({ ok: false, error: msg }, { status: 500 });
-  }
+  if (game.blocked) return Response.json({ ok: false, error: game.blocked }, { status: 409 });
+  return launchResponse("rpcs3", ["--no-gui", game.file], game, replace);
 }

@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { playSfx } from "@/lib/arcadeSfx";
 
-export interface SwitchGame { id: string; name: string; art: string | null; sub?: string | null }
+export interface SwitchGame { id: string; name: string; art: string | null; sub?: string | null; platform?: "switch" | "wiiu" }
 
 // The dock row: label + a tiny inline glyph, so no icon font ships with it.
 const DOCK = [
