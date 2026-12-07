@@ -9,6 +9,8 @@ It brings these together in one place:
 - **Switch, Wii U, PS1, PS2 and PS3** games through emulators you install yourself
 - A combined **Store** view for Steam, PlayStation and Xbox
 
+You can search every game at once (press `/`), keep favorites, hide or rename games, see what can't start and why, and pick up what you played last.
+
 This is an early project. It runs on Windows only and expects some setup.
 
 ## Run it
@@ -31,7 +33,7 @@ Set your own folders in `.env.local`, then open http://localhost:3010.
 
 ## Safety
 
-Arcade can start programs and put your PC to sleep, so it only answers requests from the same computer. Don't put it on the internet. Your PSN sign-in is stored in `.psn.json` on your PC, and Git ignores it.
+Arcade can start programs and put your PC to sleep, so it only answers requests from the same computer. Don't put it on the internet. Your PSN sign-in is stored in `.psn.json`, and your favorites, hidden games and play history in `.arcade-library.json`. Both stay on your PC and Git ignores them.
 
 ## How changes are made
 
