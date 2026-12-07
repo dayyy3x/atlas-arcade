@@ -51,7 +51,9 @@ export default function RailButton({ label, title, glow = "#ffffff", on = false,
 }) {
   return (
     <button type="button" className="rail-b" data-on={on ? "1" : "0"} data-focus={focus ? "1" : "0"} title={title ?? label} aria-label={label}
-      aria-current={on ? "page" : undefined} aria-pressed={pressed} onClick={onClick} style={{ ["--glow" as string]: glow }}>
+      aria-current={on ? "page" : undefined} aria-pressed={pressed}
+      // A mouse click shouldn't leave a focus ring behind; keyboard focus stays.
+      onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); onClick(); }} style={{ ["--glow" as string]: glow }}>
       {children}
     </button>
   );

@@ -13,7 +13,7 @@
 // this screen doesn't invent a library it can't read.
 
 import { useCallback, useEffect, useState, type RefObject } from "react";
-import { PsPrompt, PsLibraryMark } from "./PsGlyph";
+import { PsLibraryMark } from "./PsGlyph";
 import { usePoll, REFRESH } from "@/lib/usePoll";
 
 export interface PsTile {
@@ -251,7 +251,7 @@ export default function PlayStationTab({
         <button type="button" onClick={() => onSelect(col)} disabled={!sel?.ready}
           className="act-b act-main" style={{ marginTop: "1.6vmin", padding: "1.2vmin 3.2vmin", borderRadius: "999px", fontSize: "1.6vmin", fontWeight: 700, lineHeight: 1 }}>
           {busy ? "Opening…" : sel?.ready
-            ? <PsPrompt b="cross" size={1.5}>{(sel?.action ?? "").replace(/^▶\s*/, "")}</PsPrompt>
+            ? <>✕&nbsp; {(sel?.action ?? "").replace(/^▶\s*/, "")}</>
             : sel?.action}
         </button>
         </>
