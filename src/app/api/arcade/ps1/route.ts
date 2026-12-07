@@ -78,7 +78,7 @@ const pub = ({ file: _file, ...g }: Game) => g;
 
 export function GET() {
   const blocked = emuBlocked("duckstation") ?? (biosPresent() ? null : "Needs a BIOS from your own PS1");
-  return Response.json({ ok: true, problem: existsSync(GAMES_DIR) ? null : "The PS1 games folder couldn't be found.", source: "duckstation", bios: biosPresent(), games: scan().map((g) => ({ ...pub(g), blocked })) });
+  return Response.json({ ok: true, problem: existsSync(GAMES_DIR) || !existsSync(EMUS.duckstation.exe) ? null : "The PS1 games folder couldn't be found.", source: "duckstation", bios: biosPresent(), games: scan().map((g) => ({ ...pub(g), blocked })) });
 }
 
 export async function POST(req: Request) {

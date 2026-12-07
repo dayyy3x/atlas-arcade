@@ -368,7 +368,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const loadSwitch = useCallback(() => {
     return fetch("/api/arcade/switch", { cache: "no-store" }).then((r) => r.json())
       .then((d) => {
-        if (Array.isArray(d?.games)) setSwGames(d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform, blocked: g.blocked })));
+        if (Array.isArray(d?.games) && (d.games.length || !d.problem)) setSwGames(d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform, blocked: g.blocked })));
         scanned("Switch", d?.problem);
       })
       .catch(() => scanned("Switch", "Switch and Wii U games couldn't be read."));
@@ -443,9 +443,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     ]).then(([p1, p3, p2]) => {
       const list = (d: { games?: ({ id: string; name: string; art: string | null } & Blockable)[] } | null) =>
         Array.isArray(d?.games) ? d.games.map((g) => ({ id: g.id, name: g.name, art: g.art, blocked: g.blocked })) : [];
-      if (p1) setPs1Games(list(p1).map((g) => ({ ...g, system: "PS1" as const })).sort((a, b) => a.name.localeCompare(b.name)));
-      if (p3) setPs3Games(list(p3).sort((a, b) => a.name.localeCompare(b.name)));
-      if (p2) setPs2Games(list(p2).sort((a, b) => a.name.localeCompare(b.name)));
+      // An unplugged drive reads as "no games": keep the last list and say what's missing.
+      const usable = (d: { games?: unknown[]; problem?: string | null } | null) => !!d && (!!d.games?.length || !d.problem);
+      if (usable(p1)) setPs1Games(list(p1).map((g) => ({ ...g, system: "PS1" as const })).sort((a, b) => a.name.localeCompare(b.name)));
+      if (usable(p3)) setPs3Games(list(p3).sort((a, b) => a.name.localeCompare(b.name)));
+      if (usable(p2)) setPs2Games(list(p2).sort((a, b) => a.name.localeCompare(b.name)));
       if (p1) setPs1Bios(p1.bios !== false);
       for (const [who, d] of [["PS1", p1], ["PS2", p2], ["PS3", p3]] as const) scanned(who, d ? d.problem : `${who} games couldn't be read.`);
     });
