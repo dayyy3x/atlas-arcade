@@ -1,211 +1,400 @@
 "use client";
 
-// ATLAS ARCADE — STORE. Steam + PlayStation + Xbox in one page, built in the
-// Home tab's dark-glass language: translucent panels, white accents, platform
-// tints, readable type. A cinematic hero on top (platform glow + position dots),
-// sectioned rails of glass cards below. Data is real + auto-updating
-// (/api/arcade/store). Mouse hovers/clicks; controller walks rails + cards.
+// ATLAS ARCADE — STORE. One featured deal, with short lists around it: top deals,
+// what's in each store's lists, browsing by platform, and new releases. Any list
+// opens as a full grid. Everything shown comes from the live feed (/api/arcade/store);
+// nothing here is written by hand except the headings.
+//
+// The launcher owns the pad and keyboard and drives this through `apiRef`.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Tell, TellStyles, type Live } from "./HomeTab";
-import type { StoreRow, StoreItem } from "@/lib/arcadeStore";
+import type { Platform, StoreItem, StoreRow } from "@/lib/arcadeStore";
 
-// ── Home's glass tokens ─────────────────────────────────────────────
-const PANEL = "rgba(255,255,255,0.045)";
-const PANEL_HI = "rgba(255,255,255,0.08)";
-const LINE = "rgba(255,255,255,0.09)";
-const T1 = "#f4f4f5";
-const T2 = "#a1a1aa";
-const T3 = "#71717a";
-const GREEN = "#8ee0a6";
+export interface StoreTabApi {
+  /** false = there is nothing further left, so the sidebar takes over. */
+  move: (dx: number, dy: number) => boolean;
+  select: () => void;
+  /** true = something was closed, stay in the Store. */
+  back: () => boolean;
+  /** L1/R1: jump between sections. */
+  section: (dir: 1 | -1) => void;
+}
 
-const fallback = (seed: string) => {
-  let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) & 0xffff;
-  return `linear-gradient(150deg, hsl(220 8% ${15 + (h % 10)}%), hsl(224 10% ${5 + (h % 5)}%))`;
-};
-const img = (url: string, seed: string) => ({
-  backgroundImage: `url("${url}"), ${fallback(seed)}`,
-  backgroundSize: "cover", backgroundPosition: "center",
-});
+const GOLD = "#f5c542", GREEN = "#8ee0a6", T2 = "#b4b8c4", LINE = "rgba(255,255,255,0.13)";
+// Condensed display face for headings. Bahnschrift ships with Windows, so nothing is downloaded.
+const DISPLAY: CSSProperties = { fontFamily: "'Barlow Condensed', Bahnschrift, 'Arial Narrow', sans-serif", fontStretch: "75%", textTransform: "uppercase", lineHeight: 1 };
+const NAME: Record<Platform, string> = { steam: "Steam", playstation: "PlayStation", xbox: "Xbox" };
+const TINT: Record<Platform, string> = { steam: "#66c0f4", playstation: "#7ea3ff", xbox: "#7bd66a" };
+const PLATFORMS: Platform[] = ["steam", "playstation", "xbox"];
+const ROTATE_MS = 7000, IDLE_MS = 3000, COLS = 5;
 
-const PLAT_LABEL: Record<StoreItem["platform"], string> = { steam: "Steam", playstation: "PlayStation", xbox: "Xbox" };
-const PLAT_TINT: Record<StoreItem["platform"], string> = { steam: "#66c0f4", playstation: "#5b8cff", xbox: "#7bd66a" };
+interface View {
+  title: string;
+  /** One list from the feed, by key. */
+  row?: string;
+  platform?: Platform;
+  deals?: boolean;
+  fresh?: boolean;
+}
+type Zone = "art" | "hero" | "deals" | "moving" | "platforms" | "fresh" | "bar" | "grid";
 
-function Price({ it, big }: { it: StoreItem; big?: boolean }) {
-  const s = big ? 1.5 : 1.2;
-  if (it.badge) return <span style={{ fontSize: `${s}vmin`, fontWeight: 800, color: it.badge === "Coming Soon" ? T2 : GREEN, letterSpacing: "0.01em" }}>{it.badge}</span>;
-  if (!it.price) return null;
+const uniq = (items: StoreItem[]) => { const seen = new Set<string>(); return items.filter((i) => (seen.has(i.id) ? false : seen.add(i.id))); };
+const isNew = (key: string) => key === "steam-new" || key === "psn-latest";
+/** Steam keeps wide art for most games; the card art sits underneath for the rest. */
+const wide = (i: StoreItem) => `${i.platform === "steam" ? `url("https://cdn.cloudflare.steamstatic.com/steam/apps/${i.id.slice(6)}/library_hero.jpg"), ` : ""}url("${i.art}")`;
+
+function Price({ it, size = 1.5 }: { it: StoreItem; size?: number }) {
+  if (it.badge) return <span style={{ fontSize: `${size}vmin`, fontWeight: 700, color: it.badge === "Coming Soon" ? T2 : GREEN }}>{it.badge}</span>;
+  if (!it.price) return <span style={{ fontSize: `${size}vmin`, color: T2 }}>See price in store</span>;
   return (
-    <span className="flex items-baseline" style={{ gap: `${s * 0.5}vmin` }}>
-      {it.origPrice ? <span style={{ fontSize: `${s * 0.82}vmin`, color: T3, textDecoration: "line-through" }}>{it.origPrice}</span> : null}
-      <span style={{ fontSize: `${s}vmin`, fontWeight: 800, color: it.price === "Free" ? GREEN : T1 }}>{it.price}</span>
+    <span className="inline-flex items-baseline" style={{ gap: "0.7vmin", fontSize: `${size}vmin` }}>
+      {it.origPrice && <s style={{ fontSize: "0.82em", color: T2 }}>{it.origPrice}</s>}
+      <b style={{ color: it.discount ? GREEN : "#fff" }}>{it.price}</b>
     </span>
   );
 }
 
-export default function StoreTab({ rows, clock, fresh, focus, isInstalled, onOpen, onFocus }: {
-  isInstalled: (id: string) => boolean;
+function StoreStyles() {
+  return (
+    <style>{`
+      .st { --ring: ${GOLD}; }
+      .st button { cursor: pointer; text-align: left; }
+      .st-panel { background: rgba(22,25,34,.92); border: 1px solid ${LINE}; border-radius: 1.6vmin; }
+      .st-row { display: flex; width: 100%; align-items: center; gap: 1.4vmin; padding: 1vmin; border-radius: 1vmin; border: 2px solid transparent; transition: background .18s ease, border-color .18s ease; }
+      .st-tile { border: 2px solid ${LINE}; border-radius: 1.2vmin; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+      .st-row:hover { background: rgba(255,255,255,.07); }
+      .st-tile:hover { transform: translateY(-2px); border-color: var(--ring); }
+      .st [data-f="1"], .st button:focus-visible { outline: none; border-color: #fff; box-shadow: 0 0 0 2px var(--ring), 0 0 2vmin -0.3vmin var(--ring); }
+      .st-row[data-f="1"] { background: rgba(255,255,255,.1); }
+      .st-btn { display: inline-flex; align-items: center; padding: 1.2vmin 2.6vmin; border-radius: 999px; border: 2px solid transparent; font-size: 1.7vmin; font-weight: 700; line-height: 1; transition: transform .16s ease, box-shadow .16s ease; }
+      .st-btn:hover { transform: translateY(-2px); }
+      .st button:active { transform: translateY(2px); box-shadow: inset 0 0.3vmin 0.8vmin rgba(0,0,0,.45); }
+      .st-main { background: #fafafa; color: #0b0b0d; }
+      .st-line { border-color: ${GOLD}; color: ${GOLD}; background: rgba(10,10,12,.55); }
+      .st-link { padding: 0.6vmin 1.2vmin; border: 2px solid transparent; border-radius: 999px; font-size: 1.4vmin; color: ${T2}; }
+      .st-link:hover { color: #fff; }
+      .st-hero > .st-art { transition: transform .22s ease; }
+      .st-hero:hover > .st-art { transform: scale(1.015); }
+      .st-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4a4f5c transparent; }
+      @media (prefers-reduced-motion: reduce) { .st *, .st button:hover, .st button:active { transition: none !important; transform: none !important; animation: none !important; } }
+    `}</style>
+  );
+}
+
+export default function StoreTab({
+  apiRef, rows, clock, fresh, focused, paused, isInstalled, onOpen,
+}: {
+  apiRef: RefObject<StoreTabApi | null>;
   rows: StoreRow[];
   clock: string;
   fresh?: Live | null;
-  focus: { on: boolean; rail: number; col: number };
+  /** The highlight is in the Store, not on the sidebar. */
+  focused: boolean;
+  /** Something is open over the Store. */
+  paused: boolean;
+  isInstalled: (id: string) => boolean;
   onOpen: (it: StoreItem) => void;
-  onFocus: (rail: number, col: number) => void;
 }) {
-  // Rotating hero — best live discount across every source; yields while browsing.
-  const heroPool = useMemo(() => {
-    const all = rows.flatMap((r) => r.items);
-    const deals = all.filter((i) => i.discount).sort((a, b) => (b.discount ?? 0) - (a.discount ?? 0));
-    return (deals.length ? deals : all).slice(0, 8);
+  const all = useMemo(() => uniq(rows.flatMap((r) => r.items)), [rows]);
+  const deals = useMemo(() => all.filter((i) => i.discount).sort((a, b) => (b.discount ?? 0) - (a.discount ?? 0)), [all]);
+  const featured = useMemo(() => (deals.length ? deals : all).slice(0, 8), [deals, all]);
+  // New releases, taking turns between stores so neither fills the list.
+  const news = useMemo(() => {
+    const lists = rows.filter((r) => isNew(r.key)).map((r) => r.items);
+    return uniq(Array.from({ length: 18 }, (_, n) => lists.map((l) => l[n]).filter(Boolean)).flat());
   }, [rows]);
+  const moving = ([["xbox-gp", "Xbox Game Pass"], ["steam-top", "Top sellers on Steam"], ["steam-soon", "Coming soon on Steam"]] as const)
+    .flatMap(([key, label]) => { const r = rows.find((x) => x.key === key); return r ? [{ key, label, n: r.items.length, art: r.items[0].art }] : []; });
+
   const [spot, setSpot] = useState(0);
+  const hero = featured[spot % Math.max(1, featured.length)];
+  const topDeals = deals.filter((d) => d.id !== hero?.id).slice(0, 4);
+  const freshRow = news.slice(0, 5);
+  const [view, setView] = useState<View | null>(null);
+  const [at, setAt] = useState<{ zone: Zone; i: number }>({ zone: "hero", i: 0 });
+  const cameFrom = useRef(at);
+
+  // ── the featured game's own description ──
+  const [about, setAbout] = useState<Record<string, string>>({});
+  const heroId = hero?.id;
   useEffect(() => {
-    if (heroPool.length < 2 || focus.on) return;
-    const t = setInterval(() => setSpot((s) => (s + 1) % heroPool.length), 7000);
-    return () => clearInterval(t);
-  }, [heroPool.length, focus.on]);
+    if (!heroId || about[heroId] !== undefined) return;
+    let live = true;
+    fetch(`/api/arcade/store/detail?id=${encodeURIComponent(heroId)}`).then((r) => r.json())
+      .then((d) => { if (live) setAbout((a) => ({ ...a, [heroId]: d?.detail?.description ?? "" })); })
+      .catch(() => { /* the card reads fine without it */ });
+    return () => { live = false; };
+  }, [heroId, about]);
 
-  const focusedItem = focus.on ? rows[focus.rail]?.items[focus.col] : undefined;
-  const heroIdx = focusedItem ? -1 : spot % Math.max(1, heroPool.length);
-  const hero = focusedItem ?? heroPool[heroIdx] ?? rows[0]?.items[0];
-  const now = useStoreClock(!!fresh?.stale);
-
-  const railRefs = useRef<(HTMLDivElement | null)[]>([]);
+  // ── rotation: only while nobody is using the Store ──
+  const touched = useRef(0), turned = useRef(0), over = useRef(false);
+  const touch = useCallback(() => { touched.current = Date.now(); }, []);
+  const turn = useCallback((d: number) => { turned.current = Date.now(); setSpot((s) => (s + d + featured.length) % Math.max(1, featured.length)); }, [featured.length]);
+  const still = paused || !!view || featured.length < 2;
   useEffect(() => {
-    if (!focus.on) return;
-    const card = railRefs.current[focus.rail]?.children[focus.col] as HTMLElement | undefined;
-    card?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-  }, [focus.on, focus.rail, focus.col]);
+    if (still || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    turned.current = Date.now();
+    const t = window.setInterval(() => {
+      const now = Date.now();
+      if (over.current || !document.hasFocus() || now - touched.current < IDLE_MS || now - turned.current < ROTATE_MS) return;
+      turn(1);
+    }, 500);
+    return () => window.clearInterval(t);
+  }, [still, turn]);
 
+  // ── the full grid behind any list ──
+  const listed = useMemo(() => {
+    if (!view) return [];
+    let items = view?.row ? rows.find((r) => r.key === view.row)?.items ?? [] : all;
+    if (view.deals) items = deals;
+    if (view.fresh) items = news;
+    if (view?.platform) items = items.filter((i) => i.platform === view.platform);
+    return items;
+  }, [view, rows, all, deals, news]);
+  const browsing = !!view;
+
+  const open = (v: View) => { touch(); if (!browsing) cameFrom.current = at; setView(v); setAt({ zone: "grid", i: 0 }); };
+  const leave = () => {
+    setView(null); setAt(cameFrom.current); touch();
+  };
+
+  // Every control by section, in focus order, so mouse, keyboard and pad run the same thing.
+  const acts: Record<Zone, (() => void)[]> = {
+    art: hero ? [() => onOpen(hero)] : [],
+    hero: hero ? [
+      () => onOpen(hero),
+    ] : [],
+    deals: [...topDeals.map((d) => () => onOpen(d)), () => open({ title: "Deals", deals: true })],
+    moving: moving.map((m) => () => open({ title: m.label, row: m.key })),
+    platforms: PLATFORMS.map((p) => () => open({ title: NAME[p], platform: p })),
+    fresh: [...freshRow.map((d) => () => onOpen(d)), () => open({ title: "New releases", fresh: true })],
+    bar: [leave],
+    grid: listed.map((d) => () => onOpen(d)),
+  };
+  const last = (z: Zone) => Math.max(0, acts[z].length - 1);
+  const zone: Zone = browsing ? (at.zone === "bar" ? "bar" : "grid") : at.zone === "bar" || at.zone === "grid" ? "hero" : at.zone;
+  const i = Math.min(at.i, last(zone));
+  const F = (z: Zone, n: number) => (focused && zone === z && i === n ? "1" : "0");
+  const go = (z: Zone, n = 0) => setAt({ zone: z, i: Math.max(0, Math.min(last(z), n)) });
+  const run = (z: Zone, n: number) => () => { touch(); setAt({ zone: z, i: n }); acts[z][n]?.(); };
+
+  const shell = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (focused) shell.current?.querySelector('[data-f="1"]')?.scrollIntoView({ block: "nearest" }); }, [focused, zone, i]);
+
+  useEffect(() => {
+    apiRef.current = {
+      move: (dx, dy) => {
+        touch();
+        switch (zone) {
+          case "bar":
+            if (dy > 0) go("grid");
+            else if (dx < 0 && i === 0) return false;
+            else if (dx) go("bar", i + dx);
+            return true;
+          case "grid":
+            if (dy < 0 && i < COLS) go("bar");
+            else if (dx < 0 && i % COLS === 0) return false;
+            else go("grid", i + dx + dy * COLS);
+            return true;
+          // On the picture, left and right change the featured game.
+          case "art":
+            if (dx) turn(dx);
+            else if (dy > 0) go("hero");
+            return true;
+          case "hero":
+            if (dy < 0) go("art");
+            else if (dy > 0) go("platforms");
+            else if (dx < 0 && i === 0) return false;
+            else if (dx > 0 && i === last("hero")) go("deals");
+            else go("hero", i + dx);
+            return true;
+          case "deals":
+            if (dx < 0) go("hero", last("hero"));
+            else if (dy > 0 && i === last("deals")) go(moving.length ? "moving" : "fresh");
+            else if (dy) go("deals", i + dy);
+            return true;
+          case "moving":
+            if (dx < 0) go("hero", last("hero"));
+            else if (dy < 0 && i === 0) go("deals", last("deals"));
+            else if (dy > 0 && i === last("moving")) go("fresh");
+            else if (dy) go("moving", i + dy);
+            return true;
+          case "platforms":
+            if (dy < 0) go("hero");
+            else if (dx < 0 && i === 0) return false;
+            else if (dx > 0 && i === last("platforms")) go("fresh");
+            else if (dx) go("platforms", i + dx);
+            return true;
+          case "fresh":
+            if (dy < 0) go(moving.length ? "moving" : "deals", 99);
+            else if (dx < 0 && i === 0) go("platforms", 99);
+            else if (dx) go("fresh", i + dx);
+            return true;
+        }
+      },
+      select: () => { touch(); acts[zone][i]?.(); },
+      back: () => { if (!browsing) return false; leave(); return true; },
+      section: (d) => {
+        touch();
+        const order: Zone[] = browsing ? ["bar", "grid"] : ["hero", "deals", "moving", "platforms", "fresh"];
+        const n = order.indexOf(zone === "art" ? "hero" : zone);
+        go(order[(n + d + order.length) % order.length]);
+      },
+    };
+    return () => { apiRef.current = null; };
+  });
+
+  const page = { color: "#f4f5f7", gap: "1.8vmin", padding: "2.6vmin 2.8vmin 2.6vmin 1.6vmin", background: "#08090d" } as const;
   if (!rows.length) {
     return (
-      <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 grid place-items-center" style={{ color: T3, fontSize: "1.5vmin" }}>
-        {fresh?.stale ? "Couldn't reach the stores — nothing cached yet." : "Loading the stores…"}
+      <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 grid place-items-center" style={{ ...page, fontSize: "1.9vmin", color: T2 }}>
+        {fresh ? "The stores didn't answer. Arcade will keep trying." : "Loading the stores…"}
       </div>
     );
   }
 
-  const heroTint = hero ? PLAT_TINT[hero.platform] : "#fff";
-
+  const head = (title: string) => <span style={{ ...DISPLAY, fontSize: "2.9vmin", fontWeight: 600 }}>{title}</span>;
+  const clamp: CSSProperties = { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" };
   return (
-    <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 flex flex-col" style={{ color: T1, gap: "1.9vmin", padding: "2.4vmin 2.8vmin 2.6vmin", fontFamily: "ui-sans-serif, system-ui, sans-serif" }}>
-      <style jsx global>{`
-        .st-card { position: relative; flex: none; overflow: hidden; border-radius: 1.3vmin; cursor: pointer;
-          border: 1px solid ${LINE}; background: #101216;
-          transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s ease, border-color .2s ease; }
-        .st-card:hover { transform: translateY(-0.7vmin); border-color: rgba(255,255,255,.55); }
-        /* one delight: a soft light sweep across the art on hover */
-        .st-card::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
-          background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,.14) 50%, transparent 60%);
-          transform: translateX(-40%); transition: opacity .25s ease; }
-        .st-card:hover::after { opacity: 1; animation: stSheen .55s ease; }
-        @keyframes stSheen { from { transform: translateX(-40%); } to { transform: translateX(40%); } }
-        .st-scroll { scrollbar-width: none; }
-        .st-scroll::-webkit-scrollbar { width: 0; height: 0; }
-        @keyframes stFade { from { opacity: 0 } to { opacity: 1 } }
-        @keyframes stDot { 0%,100% { opacity: .4 } 50% { opacity: 1 } }
-      `}</style>
+    <div ref={shell} data-native-scroll className="st absolute bottom-0 left-[10vmin] right-0 top-0 z-10 flex flex-col" style={page} onPointerMove={touch} onKeyDown={touch}>
+      <StoreStyles />
       <TellStyles />
 
-      {/* ── header ── */}
-      <div className="flex flex-none items-end gap-[1.4vmin]">
-        <div className="text-[2.3vmin] font-bold leading-none">Store</div>
-        <div className="text-[1.2vmin] pb-[0.2vmin]" style={{ color: T3, letterSpacing: "0.02em" }}>Steam · PlayStation · Xbox</div>
-        <div className="ml-auto flex items-center gap-[1.1vmin] pb-[0.1vmin]">
-          <Tell f={fresh} now={now} />
-          <span className="text-[1.4vmin] font-semibold" style={{ color: T2, fontVariantNumeric: "tabular-nums" }}>{clock}</span>
+      <div className="flex flex-none items-end" style={{ gap: "2vmin" }}>
+        <div>
+          <div style={{ fontSize: "1.4vmin", fontWeight: 700, color: GOLD }}>Steam, PlayStation and Xbox</div>
+          <div style={{ ...DISPLAY, fontSize: "5.4vmin", fontWeight: 700, marginTop: "0.5vmin" }}>Store</div>
+        </div>
+        <div className="ml-auto flex items-center" style={{ gap: "1.8vmin" }}>
+          <Tell f={fresh} now={fresh?.at ?? 0} />
+          <span style={{ fontSize: "1.8vmin", color: T2, fontVariantNumeric: "tabular-nums" }}>{clock}</span>
         </div>
       </div>
 
-      {/* ── hero ── */}
-      {hero && (
-        <button type="button" onClick={() => onOpen(hero)}
-          className="relative flex-none overflow-hidden text-left"
-          style={{ height: "25vmin", borderRadius: "2vmin", border: `1px solid ${LINE}`, boxShadow: `0 1.6vmin 4vmin -1.4vmin ${heroTint}66, inset 0 0 0 1px rgba(255,255,255,0.04)` }}>
-          <div key={hero.id} className="absolute inset-0" style={{ ...img(hero.art, hero.name), animation: "stFade .55s ease" }} />
-          <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, rgba(8,9,12,0.95) 4%, rgba(8,9,12,0.55) 46%, rgba(8,9,12,0.1) 78%)" }} />
-          <div className="absolute inset-x-0 bottom-0 h-1/2" style={{ background: "linear-gradient(to top, rgba(8,9,12,0.9), transparent)" }} />
-          {/* platform-tint edge glow */}
-          <div className="absolute inset-0" style={{ boxShadow: `inset 0 0 8vmin -2vmin ${heroTint}`, borderRadius: "2vmin" }} />
-
-          <div className="absolute left-[2.4vmin] top-[2.2vmin] flex items-center gap-[0.9vmin]">
-            <span className="rounded-full font-bold" style={{ padding: "0.5vmin 1.3vmin", fontSize: "1.15vmin", lineHeight: 1, background: heroTint, color: "#0b0b0d" }}>{PLAT_LABEL[hero.platform]}</span>
-            {hero.discount ? <span className="rounded-full font-extrabold" style={{ padding: "0.5vmin 1.2vmin", fontSize: "1.15vmin", lineHeight: 1, background: GREEN, color: "#0b0b0d", animation: "stDot 2.6s ease-in-out infinite" }}>−{hero.discount}% OFF</span> : null}
+      {browsing ? (
+        <>
+          <div className="flex flex-none flex-wrap items-center" style={{ gap: "1vmin" }}>
+            <button type="button" className="st-btn" data-f={F("bar", 0)} onClick={run("bar", 0)} style={{ background: "rgba(255,255,255,0.1)" }}>‹ Store front</button>
           </div>
-
-          <div className="absolute bottom-[2.4vmin] left-[2.4vmin] max-w-[64%]">
-            <div className="font-extrabold leading-[1.02]" style={{ fontSize: "3.8vmin", textShadow: "0 0.3vmin 2vmin rgba(0,0,0,0.6)" }}>{hero.name}</div>
-            <div className="mt-[1.3vmin] flex items-center gap-[1.6vmin]">
-              <Price it={hero} big />
-              <span className="inline-flex items-center rounded-full font-bold" style={{ padding: "0.95vmin 2.8vmin", fontSize: "1.45vmin", lineHeight: 1, gap: "0.6vmin", background: "#fafafa", color: "#0b0b0d" }}>{isInstalled(hero.id) ? "Installed · See details" : "See details"}</span>
-            </div>
+          <div className="flex flex-none items-baseline" style={{ gap: "1.4vmin" }}>
+            {head(view!.title)}
+            <span role="status" style={{ fontSize: "1.6vmin", color: T2 }}>{listed.length} {listed.length === 1 ? "game" : "games"}</span>
           </div>
-
-          {/* rotation dots */}
-          {!focus.on && heroPool.length > 1 && (
-            <div className="absolute bottom-[2.6vmin] right-[2.6vmin] flex" style={{ gap: "0.5vmin" }}>
-              {heroPool.map((_, i) => (
-                <span key={i} style={{ width: i === heroIdx ? "1.7vmin" : "0.55vmin", height: "0.55vmin", borderRadius: "999px", background: i === heroIdx ? "#fafafa" : "rgba(255,255,255,0.35)", transition: "width .3s ease, background .3s ease" }} />
+          <div className="st-scroll flex-1" style={{ minHeight: 0, padding: "0.5vmin" }}>
+            {!listed.length && <div style={{ fontSize: "1.9vmin", color: T2, padding: "3vmin 0" }}>That store isn&apos;t answering right now.</div>}
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: "1.6vmin" }}>
+              {listed.map((d, n) => (
+                <button key={d.id} type="button" className="st-tile overflow-hidden" data-f={F("grid", n)} onClick={run("grid", n)} style={{ ["--ring" as string]: TINT[d.platform], background: "#171a22" }}>
+                  <span className="relative block" style={{ aspectRatio: "16 / 9", background: `#262a34 center / cover url("${d.art}")` }}>
+                    {!!d.discount && <b className="absolute" style={{ top: "0.8vmin", right: "0.8vmin", padding: "0.4vmin 0.9vmin", borderRadius: "0.7vmin", fontSize: "1.4vmin", background: GREEN, color: "#0b0b0d" }}>{d.discount}% off</b>}
+                  </span>
+                  <span className="block" style={{ padding: "1vmin 1.2vmin 1.3vmin" }}>
+                    <b className="block" style={{ fontSize: "1.6vmin", lineHeight: 1.3, minHeight: "2.6em", ...clamp }}>{d.name}</b>
+                    <span className="flex items-baseline justify-between" style={{ marginTop: "0.6vmin", gap: "1vmin" }}>
+                      {isInstalled(d.id) ? <b style={{ fontSize: "1.5vmin", color: GREEN }}>Installed</b> : <Price it={d} />}
+                      <span style={{ fontSize: "1.35vmin", color: TINT[d.platform] }}>{NAME[d.platform]}</span>
+                    </span>
+                  </span>
+                </button>
               ))}
             </div>
-          )}
-        </button>
-      )}
-
-      {/* ── rails ── */}
-      <div className="st-scroll flex min-h-0 flex-1 flex-col" style={{ gap: "1.9vmin", overflowY: "auto" }}>
-        {rows.map((row, ri) => {
-          const tint = PLAT_TINT[row.platform];
-          return (
-            <div key={row.key} className="flex-none">
-              <div className="mb-[1vmin] flex items-center gap-[1vmin]">
-                <span style={{ width: "0.35vmin", height: "1.7vmin", borderRadius: "999px", background: tint }} />
-                <span className="text-[1.7vmin] font-bold" style={{ color: T1 }}>{row.title}</span>
-                <span className="text-[1.15vmin] font-semibold" style={{ color: T3 }}>{row.items.length}</span>
+          </div>
+        </>
+      ) : hero && (
+        <>
+          <div className="flex flex-1" style={{ gap: "1.8vmin", minHeight: 0 }}>
+            {/* featured deal */}
+            <section aria-label="Featured" className="st-hero st-panel relative flex-1 overflow-hidden" data-f={F("art", 0)}
+              onMouseEnter={() => { over.current = true; }} onMouseLeave={() => { over.current = false; touch(); }} style={{ minWidth: 0 }}>
+              <div key={hero.id} className="st-art absolute inset-0 cursor-pointer" onClick={run("art", 0)} style={{ backgroundImage: wide(hero), backgroundSize: "cover", backgroundPosition: "center" }} />
+              <div className="pointer-events-none absolute inset-0" style={{ background: "linear-gradient(to top, rgba(6,7,10,0.96) 8%, rgba(6,7,10,0.72) 42%, rgba(6,7,10,0.05) 78%)" }} />
+              <div className="absolute" style={{ left: "3vmin", right: "3vmin", bottom: "3vmin" }}>
+                <span style={{ display: "inline-block", padding: "0.7vmin 1.4vmin", borderRadius: "999px", fontSize: "1.4vmin", fontWeight: 700, background: GOLD, color: "#0b0b0d" }}>{hero.discount ? "Featured deal" : "Featured"} on {NAME[hero.platform]}</span>
+                <div style={{ ...DISPLAY, marginTop: "1.4vmin", fontSize: hero.name.length > 34 ? "5vmin" : "7vmin", fontWeight: 600, maxWidth: "95%" }}>{hero.name}</div>
+                {about[hero.id] && <p style={{ marginTop: "1.2vmin", maxWidth: "72vmin", fontSize: "1.7vmin", lineHeight: 1.5, color: "#d7dae2", ...clamp }}>{about[hero.id]}</p>}
+                <div className="flex items-baseline" style={{ gap: "1.4vmin", marginTop: "1.6vmin" }}>
+                  {isInstalled(hero.id) ? <b style={{ fontSize: "2.4vmin", color: GREEN }}>Installed on this PC</b> : <Price it={hero} size={3} />}
+                  {!!hero.discount && <b style={{ fontSize: "1.8vmin", color: GOLD }}>{hero.discount}% off</b>}
+                </div>
+                <div className="flex items-center" style={{ gap: "1.2vmin", marginTop: "1.8vmin" }}>
+                  <button type="button" className="st-btn st-main" data-f={F("hero", 0)} onClick={run("hero", 0)}>View details</button>
+                  <span className="ml-auto flex" style={{ gap: "0.2vmin" }}>
+                    {featured.map((f, n) => (
+                      <button key={f.id} type="button" aria-label={`Show ${f.name}`} aria-current={f.id === hero.id} onClick={() => { touch(); turned.current = Date.now(); setSpot(n); }} style={{ padding: "1vmin 0.5vmin" }}>
+                        <span className="block" style={{ width: f.id === hero.id ? "2.4vmin" : "0.9vmin", height: "0.9vmin", borderRadius: "999px", background: f.id === hero.id ? "#fff" : "rgba(255,255,255,0.45)" }} />
+                      </button>
+                    ))}
+                  </span>
+                </div>
               </div>
-              <div ref={(el) => { railRefs.current[ri] = el; }}
-                className="st-scroll flex" style={{ gap: "1.5vmin", overflowX: "auto", paddingBottom: "0.6vmin", paddingTop: "0.7vmin" }}>
-                {row.items.map((it, ci) => {
-                  const foc = focus.on && focus.rail === ri && focus.col === ci;
+            </section>
+
+            <div className="flex flex-none flex-col" style={{ width: "48vmin", gap: "1.8vmin" }}>
+              <section aria-label="Top deals" className="st-panel st-scroll" style={{ flex: "1.45 1 0%", minHeight: 0, padding: "2vmin 1.6vmin 1.2vmin" }}>
+                <div className="flex items-center justify-between" style={{ padding: "0 1vmin 0.8vmin" }}>
+                  {head("Top deals")}
+                  <button type="button" className="st-link" data-f={F("deals", topDeals.length)} onClick={run("deals", topDeals.length)}>See all {deals.length}</button>
+                </div>
+                {!topDeals.length && <div style={{ padding: "1vmin", fontSize: "1.6vmin", color: T2 }}>No deals right now.</div>}
+                {topDeals.map((d, n) => (
+                  <button key={d.id} type="button" className="st-row" data-f={F("deals", n)} onClick={run("deals", n)}>
+                    <span className="flex-none" style={{ width: "8.4vmin", height: "5vmin", borderRadius: "0.8vmin", background: `#262a34 center / cover url("${d.art}")` }} />
+                    <span className="flex-1" style={{ minWidth: 0 }}>
+                      <b className="block" style={{ fontSize: "1.6vmin", lineHeight: 1.25, ...clamp }}>{d.name}</b>
+                      <span className="block" style={{ marginTop: "0.2vmin", fontSize: "1.35vmin", color: T2 }}>{NAME[d.platform]}, {d.discount}% off</span>
+                    </span>
+                    <b className="flex-none" style={{ fontSize: "1.8vmin", color: GREEN }}>{d.price}</b>
+                  </button>
+                ))}
+              </section>
+              <section aria-label="What's moving" className="st-panel st-scroll" style={{ flex: "1 1 0%", minHeight: 0, padding: "2vmin 1.6vmin 1.2vmin" }}>
+                <div style={{ padding: "0 1vmin 0.8vmin" }}>{head("What's moving")}</div>
+                {moving.map((m, n) => (
+                  <button key={m.key} type="button" className="st-row" data-f={F("moving", n)} onClick={run("moving", n)}>
+                    <span className="flex-none" style={{ width: "7vmin", height: "4.2vmin", borderRadius: "0.8vmin", background: `#262a34 center / cover url("${m.art}")` }} />
+                    <b className="flex-1" style={{ fontSize: "1.6vmin" }}>{m.label}</b>
+                    <span className="flex-none" style={{ fontSize: "1.4vmin", color: T2 }}>{m.n} shown</span>
+                  </button>
+                ))}
+              </section>
+            </div>
+          </div>
+
+          <div className="flex flex-none" style={{ gap: "1.8vmin" }}>
+            <section aria-label="Browse by platform" className="st-panel flex-1" style={{ minWidth: 0, padding: "1.8vmin 2vmin 2vmin" }}>
+              {head("Browse by platform")}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "1.2vmin", marginTop: "1.2vmin" }}>
+                {PLATFORMS.map((p, n) => {
+                  const count = all.filter((x) => x.platform === p).length;
                   return (
-                    <div key={it.id} onClick={() => onOpen(it)} onMouseEnter={() => onFocus(ri, ci)}
-                      className="st-card"
-                      style={{
-                        width: "18.5vmin", height: "10.6vmin", ...img(it.art, it.name),
-                        borderColor: foc ? "rgba(255,255,255,0.85)" : LINE,
-                        transform: foc ? "translateY(-0.7vmin)" : undefined,
-                        boxShadow: foc ? `0 1.4vmin 3.4vmin -0.6vmin rgba(0,0,0,0.7), 0 0 0 0.22vmin ${tint}` : undefined,
-                      }}>
-                      {it.discount ? (
-                        <div className="absolute font-extrabold" style={{ top: "0.7vmin", right: "0.7vmin", padding: "0.28vmin 0.72vmin", borderRadius: "0.6vmin", fontSize: "1.05vmin", lineHeight: 1, background: GREEN, color: "#0b0b0d" }}>−{it.discount}%</div>
-                      ) : null}
-                      {/* readable bottom scrim + name/price — always legible over busy art */}
-                      <div className="absolute inset-x-0 bottom-0" style={{ padding: "1.4vmin 1vmin 0.85vmin", background: "linear-gradient(to top, rgba(6,7,10,0.96) 12%, rgba(6,7,10,0.6) 55%, transparent)" }}>
-                        <div className="truncate font-bold" style={{ fontSize: "1.28vmin", lineHeight: 1.2 }}>{it.name}</div>
-                        <div className="mt-[0.4vmin] flex items-center" style={{ gap: "0.7vmin" }}>
-                          {isInstalled(it.id) ? <span style={{ fontSize: "1.2vmin", fontWeight: 800, color: GREEN }}>Installed</span> : <Price it={it} />}
-                          {it.badge ? null : it.discount && it.origPrice ? <span className="ml-auto rounded-[0.4vmin] font-bold" style={{ background: PANEL_HI, border: `1px solid ${LINE}`, padding: "0.1vmin 0.5vmin", fontSize: "0.9vmin", color: T2 }}>deal</span> : null}
-                        </div>
-                      </div>
-                    </div>
+                    <button key={p} type="button" className="st-tile" data-f={F("platforms", n)} onClick={run("platforms", n)} style={{ ["--ring" as string]: TINT[p], padding: "1.6vmin", background: "rgba(255,255,255,0.04)" }}>
+                      <span className="block" style={{ ...DISPLAY, fontSize: "2.7vmin", fontWeight: 600, color: TINT[p] }}>{NAME[p]}</span>
+                      <span className="block" style={{ marginTop: "0.8vmin", fontSize: "1.4vmin", color: T2 }}>{count ? `${count} games` : "Not answering"}</span>
+                    </button>
                   );
                 })}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            </section>
+            <section aria-label="New releases" className="st-panel" style={{ flex: "1.35 1 0%", minWidth: 0, padding: "1.8vmin 2vmin 2vmin" }}>
+              <div className="flex items-center justify-between">
+                {head("New releases")}
+                <button type="button" className="st-link" data-f={F("fresh", freshRow.length)} onClick={run("fresh", freshRow.length)}>See all {news.length}</button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: "1.2vmin", marginTop: "1.2vmin" }}>
+                {freshRow.map((d, n) => (
+                  <button key={d.id} type="button" className="st-tile relative overflow-hidden" data-f={F("fresh", n)} onClick={run("fresh", n)} title={d.name}
+                    style={{ ["--ring" as string]: TINT[d.platform], height: "9vmin", background: `#262a34 center / cover url("${d.art}")` }}>
+                    <span className="absolute inset-x-0 bottom-0" style={{ padding: "2.4vmin 0.9vmin 0.7vmin", background: "linear-gradient(to top, rgba(6,7,10,0.97) 30%, transparent)" }}>
+                      <b style={{ fontSize: "1.35vmin", lineHeight: 1.2, ...clamp }}>{d.name}</b>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
-}
-
-function useStoreClock(any: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!any) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(t);
-  }, [any]);
-  return now;
 }
