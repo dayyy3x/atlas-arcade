@@ -22,9 +22,9 @@ import TrophyView, { type TrophyApi } from "./TrophyView";
 import type { StoreRow, StoreItem } from "@/lib/arcadeStore";
 import PsBootIntro from "./PsBootIntro";
 import SwitchBootIntro from "./SwitchBootIntro";
-import { armSfxUnlock, onSfxBlocked, playSfx, setSfxMuted, type Bank, type Sfx } from "@/lib/arcadeSfx";
+import { armSfxUnlock, audioPrefs, onSfxBlocked, setAudioPrefs, playSfx, setSfxMuted, type Bank, type Sfx } from "@/lib/arcadeSfx";
 import { usePoll, REFRESH } from "@/lib/usePoll";
-import ControlCenter, { type QuickSlot } from "./ControlCenter";
+import ControlCenter, { Icon, Slash, type QuickSlot } from "./ControlCenter";
 import PsLibrary, { type LibGame } from "./PsLibrary";
 import HealthView, { type HealthApi } from "./HealthView";
 import PowerSequence, { type PowerResult } from "./PowerSequence";
@@ -63,7 +63,6 @@ const STORE_PRICE: Record<string, string> = {
   "Stellar Blade": "$69.99", "Palworld": "$29.99", "Hades II": "$29.99", "Star Wars Outlaws": "$59.99",
 };
 const PS_CARDS = 6;
-const CC_CHIPS = 7;
 const EMPTY_MSG: Record<string, string> = {
   playstation: "Link your PlayStation account to stream your library (Phase 6)",
   switch: "Switch games load from Ryujinx (Phase 3)",
@@ -131,6 +130,13 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const trophiesRef = useRef(false);
   const trophyApi = useRef<TrophyApi | null>(null);
   const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
+  // Music and sounds are separate switches, remembered between visits.
+  const [audio, setAudio] = useState(audioPrefs);
+  const audioRef = useRef(audio);
+  const toggleAudio = useCallback((k: "music" | "sfx") => {
+    const next = { ...audioRef.current, [k]: !audioRef.current[k] };
+    audioRef.current = next; setAudioPrefs(next); setAudio(next);
+  }, []);
   const openHealth = useCallback((on: boolean) => { healthRef.current = on; setHealth(on); }, []);
   const [showProfile, setShowProfile] = useState(false);
   const [profile, setProfile] = useState<FullProfile | null>(null);
@@ -566,6 +572,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     { id: "profile", label: psnMe?.onlineId ?? "Profile", icon: "profile",
       art: psnMe?.avatar ?? null, live: !!psnMe,
       detail: psnMe ? "open your profile" : "not linked" },
+    { id: "music", label: audio.music ? "Music on" : "Music off", icon: "music", on: audio.music, detail: "background music" },
+    { id: "sfx", label: audio.sfx ? "Sounds on" : "Sounds off", icon: "sound", on: audio.sfx, detail: "menu and startup sounds" },
     { id: "health", label: "Health", icon: "health", detail: "see what works and fix what doesn't" },
     { id: "power", label: "Power", icon: "power", danger: true,
       detail: "quit Remote Play — the PS5 itself can't be powered off from here" },
@@ -630,7 +638,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const goAway = useCallback((next: boolean) => {
     awayRef.current = next; setAway(next); setSfxMuted(next);
     for (const el of [bedRef.current, psBedRef.current, xbBedRef.current, swBedRef.current]) {
-      if (el) el.muted = next;
+      if (el) el.muted = next || !audioRef.current.music;
     }
   }, [bedRef]);
 
@@ -752,13 +760,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       // or gets skipped, then comes up under the dash. Same for a game: while
       // it has the machine, every bed is down. Outgoing bed cuts fast (400ms) so
       // switching tabs doesn't leave two consoles' music overlapping.
-      if (el === active && !introRef.current && !awayRef.current) fadeTo(el, vol, 1200);
+      if (el) el.muted = awayRef.current || !audioRef.current.music;
+      if (el === active && !introRef.current && !awayRef.current && audioRef.current.music) fadeTo(el, vol, 1200);
       else fadeTo(el, 0, el === active ? 250 : 400);
     }
   }, [fadeTo, bedFor, bedRef]);
 
   const tabKey = TABS[tab].key;
-  useEffect(() => { syncBeds(); }, [tabKey, intro, away, syncBeds]);
+  useEffect(() => { syncBeds(); }, [tabKey, intro, away, audio.music, syncBeds]);
 
   // Mobile: the beds are HTMLAudioElements and a browser only lets .play() run
   // from a real user gesture — but the tab-change fade above is NOT one, so on a
@@ -791,7 +800,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     const bed = bedFor(k);
     // Ducking restores to base volume — during a boot clip that would hand the
     // music back mid-intro, so leave the beds alone.
-    if (!bed || introRef.current) return;
+    if (!bed || introRef.current || !audioRef.current.music) return;
     const base = BED_VOL[k] ?? 0.15;
     bed.volume = base * 0.33;
     window.setTimeout(() => { if (bed.volume < base) bed.volume = base; }, 900);
@@ -899,7 +908,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       v.volume = 0.85;
       // muted is sticky — one blocked attempt and every later boot is silent
       // unless it's cleared here.
-      v.muted = false;
+      v.muted = !audioRef.current.sfx;
       // Sound needs the click that opened the tab to count as the gesture; if
       // the browser refuses, run it muted rather than sit on a black screen.
       v.play().catch(() => { v.muted = true; v.play().catch(endIntro); });
@@ -941,7 +950,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   // tab there's no page to turn, so they fall back to walking the rail.
   const shoulder = useCallback((dir: 1 | -1) => {
     if (introRef.current) { endIntro(); return; }
-    if (promptRef.current || healthRef.current || trophiesRef.current) return;
+    if (promptRef.current || healthRef.current || trophiesRef.current || ccRef.current) return;
     const k = TABS[tabRef.current].key;
     if (k === "playstation") {
       const to = dir > 0;
@@ -980,6 +989,11 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const move = useCallback((dx: number, dy: number) => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) return;
+    if (ccRef.current) {
+      const n = Math.max(0, Math.min(ccChipsRef.current.length - 1, ccFocusRef.current + dx));
+      if (dx && n !== ccFocusRef.current) { ccFocusRef.current = n; setCcFocus(n); playSfx("nav"); }
+      return;
+    }
     if (healthRef.current) {
       if (dx) healthApi.current?.move(dx > 0 ? 1 : -1); else if (dy) healthApi.current?.scroll(dy > 0 ? 1 : -1);
       return;
@@ -1210,6 +1224,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   const pickCc = useCallback((id: string) => {
     if (id === "home") { toggleCc(false); setTabClamped(0, true); playSfx("select", "arcade"); return; }
+    if (id === "music" || id === "sfx") { toggleAudio(id); playSfx("select"); return; }
     if (id === "health") { toggleCc(false); openHealth(true); playSfx("select"); return; }
     if (id === "profile") { toggleCc(false); setShowProfile(true); playSfx("select"); return; }
     if (id === "friends") { toggleCc(false); setShowProfile(true); playSfx("select"); return; }
@@ -1230,11 +1245,12 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       return;
     }
     playSfx("blocked");   // notifications / controller are readouts, not buttons
-  }, [toggleCc, setTabClamped, openHealth]);
+  }, [toggleCc, setTabClamped, openHealth, toggleAudio]);
 
   const select = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { answerPrompt(); return; }
+    if (ccRef.current) { pickCc(ccChipsRef.current[ccFocusRef.current]?.id ?? ""); return; }
     if (healthRef.current) { healthApi.current?.select(); return; }
     if (trophiesRef.current) { trophyApi.current?.select(); return; }
     if (storeDetailRef.current) return;   // detail overlay handles its own actions
@@ -1250,7 +1266,6 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       window.open(`https://store.playstation.com/en-us/concept/${g.conceptId}`, "_blank", "noopener");
       return;
     }
-    if (ccRef.current) { pickCc(ccChipsRef.current[ccFocusRef.current]?.id ?? ""); return; }
     if (launchRef.current !== null) return;
     if (rowRef.current === 0) { enterRail(); return; }
 
@@ -1327,6 +1342,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const back = useCallback(() => {
     if (introRef.current) { endIntro(); return; }
     if (promptRef.current) { showPrompt(null); playSfx("back", "arcade"); return; }
+    if (ccRef.current) { toggleCc(false); return; }
     if (healthRef.current) { openHealth(false); playSfx("back", "arcade"); return; }
     if (trophiesRef.current) { openTrophies(false); playSfx("back"); return; }
     if (storeDetailRef.current) { setStoreDetail(null); playSfx("back", "arcade"); return; }
@@ -1341,7 +1357,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     if (psDeepRef.current) { psDeepRef.current = false; setPsDeep(false); return; }
     if (xbDeepRef.current) { xbDeepRef.current = false; setXbDeep(false); return; }
     goHome();
-  }, [goHome, bankFor, endIntro, showPrompt, openHealth, openTrophies]);
+  }, [goHome, bankFor, endIntro, showPrompt, openHealth, openTrophies, toggleCc]);
 
   useEffect(() => {
     let raf = 0;
@@ -1367,7 +1383,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         if (ccRef.current) {
           // Control Center swallows input while it's up.
           if (l && !prev.l) { const n = Math.max(0, ccFocusRef.current - 1); ccFocusRef.current = n; setCcFocus(n); playSfx("nav"); }
-          if (r && !prev.r) { const n = Math.min(CC_CHIPS - 1, ccFocusRef.current + 1); ccFocusRef.current = n; setCcFocus(n); playSfx("nav"); }
+          if (r && !prev.r) { const n = Math.min(ccChipsRef.current.length - 1, ccFocusRef.current + 1); ccFocusRef.current = n; setCcFocus(n); playSfx("nav"); }
           if (a && !prev.a) select();
           if (b && !prev.b) toggleCc(false);
           Object.assign(prev, { l, r, u, d, a, b, lb, rb, ps });
@@ -1407,12 +1423,13 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       else if (k === "ArrowUp") { e.preventDefault(); move(0, -1); }
       else if (k === "Enter" || k === " ") { e.preventDefault(); select(); }
       else if (k === "Escape" || k === "Backspace") { e.preventDefault(); back(); }
+      else if (k === "c" && !e.ctrlKey && !e.metaKey) toggleCc();
       else if (k === "]" || k === "e") shoulder(1);
       else if (k === "[" || k === "q") shoulder(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, select, back, shoulder]);
+  }, [move, select, back, shoulder, toggleCc]);
 
   // Touch: a horizontal finger-swipe scrolls through the games with real fling
   // momentum — it feeds the same move() engine the d-pad and arrows use, so it
@@ -1532,6 +1549,13 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           );
         })}
         </div>
+        {([["music", "music", "Music"], ["sfx", "sound", "Sounds"]] as const).map(([k, icon, label]) => (
+          <button key={k} type="button" onClick={() => toggleAudio(k)} title={`${label} ${audio[k] ? "on" : "off"}`} aria-label={label} aria-pressed={audio[k]}
+            className="grid flex-none place-items-center"
+            style={{ width: "5vmin", height: "5vmin", marginBottom: "0.8vmin", borderRadius: "1.6vmin", cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: `rgba(255,255,255,${audio[k] ? 0.7 : 0.4})` }}>
+            <span className="relative block"><Icon name={icon} />{!audio[k] && <Slash />}</span>
+          </button>
+        ))}
         <button type="button" onClick={() => { openHealth(true); playSfx("select", "arcade"); }} title="Arcade health" aria-label="Arcade health"
           className="grid flex-none place-items-center"
           style={{ width: "5vmin", height: "5vmin", borderRadius: "1.6vmin", cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.7)" }}>
