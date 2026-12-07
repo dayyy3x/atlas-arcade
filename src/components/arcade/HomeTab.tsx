@@ -7,7 +7,7 @@
 // Trending rail is focused. Anything we can't actually measure (playtime) is
 // NOT shown — the stats panel reports install size + counts, which are real.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePoll, REFRESH } from "@/lib/usePoll";
 import ClockMark from "./ClockMark";
 
@@ -58,7 +58,7 @@ const I_CART = "M3 3h2.2l2.6 12h10l2.4-8H8m1 14a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 
 const I_MSG = "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2Z";
 const I_ARROW = "M8 4l8 8-8 8-1.4-1.4L13.2 12 6.6 5.4 8 4Z";
 
-const COMMUNITY_N = 2;   // Steam news rows rendered in the Community panel
+export const COMMUNITY_N = 2;   // Steam news rows rendered in the Community panel
 
 // ── controller focus ────────────────────────────────────────────────
 export const HOME_RECENT_N = 5;
@@ -71,6 +71,8 @@ const SPOTLIGHT_N = 8;
 export const HOME_RIGHT_N = COMMUNITY_N + HOME_RECENT_N;
 export const homeFarRows = (friendCount: number) => 1 + friendCount;   // row 0 = profile
 export const homeCentreRow = (trendN: number) => [1, trendN];
+/** What the controller needs from this screen: only Home knows what it is showing. */
+export interface HomeApi { featured: () => Game | undefined; openNews: (i: number) => void }
 export type HomeFocus = { on: boolean; c: number; r: number; s: number };
 
 // ── freshness tell ──────────────────────────────────────────────────
@@ -159,7 +161,7 @@ function SectionHead({ title, action, right, onAction }: { title: string; action
   );
 }
 
-export default function HomeTab({ lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
+export default function HomeTab({ apiRef, lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
   // Real Steam account + real Steam news for the installed games.
   const [news, setNews] = useState<NewsItem[]>([]);
   const [newsFresh, setNewsFresh] = useState<Live | null>(null);
@@ -223,6 +225,13 @@ export default function HomeTab({ lib, friends, profile, friendsFresh, onRetryFr
   const spotIdx = Math.max(0, lib.indexOf(spotlight[spot % Math.max(1, spotlight.length)]));
   const fIdx = railFocused ? col : spotIdx;
   const featured = lib[fIdx] ?? lib[0];
+  useEffect(() => {
+    apiRef.current = {
+      featured: () => featured,
+      openNews: (i) => { const u = news[i]?.url; if (u) window.open(u, "_blank", "noopener"); },
+    };
+    return () => { apiRef.current = null; };
+  });
   const shift = -Math.max(0, col - 2) * 20.5;
   const totalGb = lib.reduce((s, g) => s + g.sizeGb, 0);
   const biggest = [...lib].sort((a, b) => b.sizeGb - a.sizeGb).slice(0, 3);

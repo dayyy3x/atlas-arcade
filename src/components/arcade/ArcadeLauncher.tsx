@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { BorderBeam } from "@/components/magicui/border-beam";
 import { BlurFade } from "@/components/magicui/blur-fade";
-import HomeTab, { HomeLibrary, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type Friend, type Live } from "./HomeTab";
+import HomeTab, { HomeLibrary, COMMUNITY_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
 import BrandMark from "./BrandMark";
 import ProfileView, { type FullProfile } from "./ProfileView";
 import PlayStationTab, { type PsTile } from "./PlayStationTab";
@@ -131,6 +131,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const trophyApi = useRef<TrophyApi | null>(null);
   const openTrophies = useCallback((on: boolean) => { trophiesRef.current = on; setTrophies(on); }, []);
   const storeApi = useRef<StoreApi | null>(null);
+  const homeApi = useRef<HomeApi | null>(null);
   // Music and sounds are separate switches, remembered between visits.
   const [audio, setAudio] = useState(audioPrefs);
   const audioRef = useRef(audio);
@@ -1286,13 +1287,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       const c = hcRef.current, r = hrRef.current, s = hsRef.current;
       let pick: Game | undefined;
       if (c === 1) {
-        if (r === 0) pick = g[colRef.current] ?? g[0];         // hero Play
-        else if (r === 1) pick = g[s];                          // library card
-        else pick = g[s === 0 ? 0 : 1];                         // storage cards
+        pick = r === 0 ? homeApi.current?.featured() : g[s];    // the featured game shown, or a library card
       } else if (c === 2) {
-        if (r < 3) pick = g[r];                                 // My Games play
-        else if (r < 5) return;                                 // Join — no backend
-        else pick = g[r - 5];                                   // Recently Played resume
+        if (r < COMMUNITY_N) { playSfx("select", "arcade"); homeApi.current?.openNews(r); return; }
+        pick = g[r - COMMUNITY_N];                              // Recently Played
       } else {
         if (r === 0) { setShowProfile(true); duck(); rumble(0.2, 0.3, 60); }
         return;                                                 // friends — no action yet
@@ -1671,7 +1669,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           onOpen={openStoreDetail}
           onFocus={(rail: number, c: number) => { stRailRef.current = rail; setStRail(rail); colRef.current = c; setCol(c); setRow(1); }} />
       ) : active.key === "main" ? (
-        <HomeTab lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { homeLibRef.current = true; setHomeLib(true); homeLibFocusRef.current = 0; setHomeLibFocus(0); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
+        <HomeTab apiRef={homeApi} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { homeLibRef.current = true; setHomeLib(true); homeLibFocusRef.current = 0; setHomeLibFocus(0); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
       <>
       {/* hero */}
