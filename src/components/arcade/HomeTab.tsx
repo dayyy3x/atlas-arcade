@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePoll, REFRESH } from "@/lib/usePoll";
 import ClockMark from "./ClockMark";
+import GameBackdrop from "./GameBackdrop";
 import type { AnyGame } from "./AllGames";
 
 export type Game = {
@@ -26,8 +27,8 @@ const PANEL = "rgba(255,255,255,0.045)";
 const PANEL_HI = "rgba(255,255,255,0.075)";
 const LINE = "rgba(255,255,255,0.09)";
 const T1 = "#f4f4f5";
-const T2 = "#a1a1aa";
-const T3 = "#71717a";
+const T2 = "#c6c6ce";
+const T3 = "#a9a9b3";
 
 const fallback = (seed: string) => {
   let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) & 0xffff;
@@ -230,8 +231,8 @@ export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, f
   const picked = railFocused ? rail[col] : spotlight.length ? undefined : rail[0];
   const steamPick = picked ? steamOf(picked.key) : spotlight[spotIdx];
   const featured = steamPick
-    ? { key: steamPick.appid, name: steamPick.name, art: steamPick.hero, detail: `${steamPick.sizeGb} GB installed · played ${ago(steamPick.lastPlayed)}`, run: () => onLaunch(steamPick) }
-    : picked ? { key: picked.key, name: picked.name, art: picked.art ?? "", detail: picked.platform, run: picked.run } : null;
+    ? { key: steamPick.appid, name: steamPick.name, art: steamPick.hero, tint: `/api/arcade/steamart?app=${steamPick.appid}&kind=blur`, detail: `${steamPick.sizeGb} GB installed · played ${ago(steamPick.lastPlayed)}`, run: () => onLaunch(steamPick) }
+    : picked ? { key: picked.key, name: picked.name, art: picked.art ?? "", tint: picked.art ?? "", detail: picked.platform, run: picked.run } : null;
   useEffect(() => {
     apiRef.current = {
       playFeatured: () => featured?.run(),
@@ -265,9 +266,8 @@ export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, f
 
   return (
     <div className="absolute bottom-0 left-[10vmin] right-0 top-0 z-10 flex" style={{ color: T1, gap: "1.6vmin", padding: "2.2vmin 2.2vmin 2.4vmin",
-      // Soft ambient glows so the glass panels have real color to frost (premium glass
-      // needs something behind it). Low-opacity, static — no perf cost. The player 2026-08-07.
-      background: "radial-gradient(60% 55% at 8% -8%, rgba(88,120,255,0.22), transparent 58%), radial-gradient(60% 58% at 103% 108%, rgba(168,109,255,0.22), transparent 60%), radial-gradient(50% 45% at 98% -4%, rgba(80,190,255,0.12), transparent 56%), radial-gradient(80% 65% at 50% 125%, rgba(50,70,140,0.16), transparent 66%)" }}>
+      }}>
+      <GameBackdrop art={featured.tint} />
       <style jsx global>{`
         .ax-i { transition: transform .16s cubic-bezier(.2,.7,.3,1), background .16s ease,
                             box-shadow .16s ease, border-color .16s ease, filter .16s ease; }
