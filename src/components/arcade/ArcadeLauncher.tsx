@@ -185,7 +185,10 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   const [allOpen, setAllOpen] = useState(false);
   const allRef = useRef(false);
   const allApi = useRef<AllGamesApi | null>(null);
-  const openAll = useCallback((on: boolean) => { allRef.current = on; setAllOpen(on); }, []);
+  const [allQuery, setAllQuery] = useState("");
+  const openAll = useCallback((on: boolean) => { allRef.current = on; setAllOpen(on); if (!on) setAllQuery(""); }, []);
+  /** All games, already searched (a console or a game name, from the Library card). */
+  const browseAll = useCallback((q: string) => { setAllQuery(q); openAll(true); playSfx("select", "arcade"); }, [openAll]);
 
   // Home-page controller focus: column (1 centre / 2 right / 3 far right),
   // row within that column, and sub-index for horizontal rows.
@@ -1687,7 +1690,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
         }}
         onClose={() => { psLibRef.current = false; setPsLib(false); playSfx("back"); }} />
 
-      {allOpen && <AllGames apiRef={allApi} games={allGames} onClose={() => openAll(false)}
+      {allOpen && <AllGames apiRef={allApi} games={allGames} startQuery={allQuery} onClose={() => openAll(false)}
         onFavorite={(g, on) => changeShelf({ op: "favorite", key: g.key, on })}
         onHide={(g, on) => changeShelf({ op: "hide", key: g.key, on })}
         onClearHistory={() => changeShelf({ op: "clear-history" })}
@@ -1745,7 +1748,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           paused={!!storeDetail || allOpen || health || cc || !!prompt || !!launching || away} isInstalled={storeInstalled} onOpen={openStoreDetail}
           wishlist={shelf.wishlist} onWish={wish} />
       ) : active.key === "main" ? (
-        <HomeTab apiRef={homeApi} rail={homeRail} recent={recent} lib={lib} disk={diskGames} playedWeek={playedWeek} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
+        <HomeTab apiRef={homeApi} rail={homeRail} recent={recent} lib={lib} disk={diskGames} playedWeek={playedWeek} onBrowse={browseAll} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
       <>
       {/* hero */}

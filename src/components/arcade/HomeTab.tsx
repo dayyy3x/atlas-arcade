@@ -169,7 +169,7 @@ function SectionHead({ title, action, right, onAction }: { title: string; action
   );
 }
 
-export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWeek = 0, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; recent: AnyGame[]; lib: Game[]; disk?: DiskGame[]; playedWeek?: number; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
+export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWeek = 0, onBrowse, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; recent: AnyGame[]; lib: Game[]; disk?: DiskGame[]; playedWeek?: number; onBrowse?: (query: string) => void; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
   // Real Steam account + real Steam news for the installed games.
   const [news, setNews] = useState<NewsItem[]>([]);
   const [newsFresh, setNewsFresh] = useState<Live | null>(null);
@@ -568,6 +568,11 @@ export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWe
 
         {/* Library — what's installed on this PC, across every console */}
         <Panel className="flex-none">
+          <style>{`.lib-hit { display: block; width: calc(100% + 1.2vmin); margin: -0.6vmin; padding: 0.6vmin; border-radius: 1vmin; text-align: left; cursor: pointer; transition: background .15s; }
+            .lib-hit:hover, .lib-hit:focus-visible { background: rgba(255,255,255,0.07); outline: none; }
+            .lib-chip { border-radius: 999px; padding: 0.15vmin 0.5vmin; margin: -0.15vmin -0.5vmin; cursor: pointer; }
+            .lib-chip:hover, .lib-chip:focus-visible { background: rgba(255,255,255,0.1); outline: none; }`}</style>
+          <button type="button" className="lib-hit" title="See all games" onClick={() => onBrowse?.("")} style={{ marginBottom: "0.6vmin" }}>
           <div className="flex items-center" style={{ gap: "0.9vmin", marginBottom: "1.4vmin" }}>
             <ClockMark size={2.1} color={T2} />
             <div className="font-semibold" style={{ fontSize: "1.35vmin", lineHeight: 1 }}>Library</div>
@@ -584,6 +589,7 @@ export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWe
               {installs.length} games installed{playedWeek ? ` · ${playedWeek} played this week` : ""}
             </div>
           </div>
+          </button>
 
           {/* How the space splits between consoles */}
           <div className="flex overflow-hidden" role="img" aria-label={consoles.map((c) => `${c.name} ${gb(c.gb)} GB`).join(", ")}
@@ -592,17 +598,17 @@ export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWe
           </div>
           <div className="flex flex-wrap" style={{ gap: "0.5vmin 1.3vmin", marginTop: "0.8vmin", marginBottom: "1.5vmin" }}>
             {consoles.map((c) => (
-              <span key={c.name} className="inline-flex items-center" style={{ gap: "0.5vmin", fontSize: "0.95vmin", color: T2 }}>
+              <button type="button" key={c.name} className="lib-chip inline-flex items-center" title={`See ${c.name} games`} onClick={() => onBrowse?.(c.name)} style={{ gap: "0.5vmin", fontSize: "0.95vmin", color: T2 }}>
                 <span style={{ width: "0.75vmin", height: "0.75vmin", borderRadius: "999px", background: c.color }} />
                 {c.name}<span style={{ color: T3 }}>{gb(c.gb)} GB</span>
-              </span>
+              </button>
             ))}
           </div>
 
           <div style={{ fontSize: "0.95vmin", color: T3, marginBottom: "0.9vmin", letterSpacing: "0.1em", textTransform: "uppercase" }}>Largest installs</div>
-          <div className="flex flex-col" style={{ gap: "1vmin" }}>
+          <div className="flex flex-col" style={{ gap: "0.4vmin" }}>
             {biggest.map((g) => (
-              <div key={g.key} className="flex items-center" style={{ gap: "0.9vmin" }}>
+              <button type="button" key={g.key} className="lib-hit flex items-center" title={`Find ${g.name} in All games`} onClick={() => onBrowse?.(g.name)} style={{ display: "flex", gap: "0.9vmin" }}>
                 <div className="flex-none" style={{ width: "2vmin", height: "2.5vmin", borderRadius: "0.5vmin", ...img(g.icon, g.name) }} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between" style={{ gap: "0.6vmin" }}>
@@ -615,7 +621,7 @@ export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWe
                       background: `${g.tint ? `url("${g.tint}") center / 100% 100% no-repeat, ` : ""}${CONSOLE_COLOR[g.platform] ?? T2}`, filter: "saturate(1.6) brightness(1.15)" }} />
                   </div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </Panel>
