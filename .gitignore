@@ -15,3 +15,7 @@ public/arcade/*
 !public/arcade/logos/
 !public/arcade/brand/
 !public/arcade/arcade.webmanifest
+
+# test output
+/test-results/
+/playwright-report/

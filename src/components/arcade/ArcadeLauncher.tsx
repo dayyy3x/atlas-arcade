@@ -14,6 +14,7 @@ import HomeTab, { type DiskGame, COMMUNITY_N, HOME_RECENT_N, HOME_RIGHT_N, homeF
 import BrandMark from "./BrandMark";
 import RailButton, { RAIL_ICONS, RailStyles } from "./RailButton";
 import { useSidebar } from "./useSidebar";
+import { firstPad, makeRepeater, readPad as padState } from "./padInput";
 import ProfileView, { type FullProfile, type ProfileApi } from "./ProfileView";
 import PlayStationTab, { type PsTile } from "./PlayStationTab";
 import XboxNxeTab, { type XboxGame } from "./XboxNxeTab";
@@ -1416,19 +1417,14 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     // initial delay at a steady rate — so holding left/right keeps scrolling
     // instead of stepping one tile per press. `rep[key]` is the next-allowed
     // fire time (0 = not currently held).
-    const rep = { l: 0, r: 0, u: 0, d: 0 };
-    const HOLD_DELAY = 340, HOLD_RATE = 90;
+    const repeat = makeRepeater();
     const loop = (t: number) => {
       // Handed off to a game — the pad is the game's now. Keep the RAF alive so
       // we pick straight back up when Arcade has the machine again.
       if (awayRef.current) { raf = requestAnimationFrame(loop); return; }
-      const pads = navigator.getGamepads?.() ?? [];
-      let gp: Gamepad | null = null; for (const p of pads) { if (p) { gp = p; break; } }
+      const gp = firstPad(navigator.getGamepads?.() ?? []);
       if (gp) {
-        const bt = (i: number) => !!gp!.buttons[i]?.pressed;
-        const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
-        const l = bt(14) || ax < -0.55, r = bt(15) || ax > 0.55, u = bt(12) || ay < -0.55, d = bt(13) || ay > 0.55;
-        const a = bt(0), b = bt(1), y = bt(3), lb = bt(4), rb = bt(5), ps = bt(16);
+        const { l, r, u, d, a, b, y, lb, rb, ps } = padState(gp);
         if (ps && !prev.ps) { toggleCc(); Object.assign(prev, { l, r, u, d, a, b, lb, rb, ps }); raf = requestAnimationFrame(loop); return; }
         if (ccRef.current) {
           // Control Center swallows input while it's up.
@@ -1440,11 +1436,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           raf = requestAnimationFrame(loop);
           return;
         }
-        const dir = (held: boolean, k: "l" | "r" | "u" | "d", dx: number, dy: number) => {
-          if (!held) { rep[k] = 0; return; }
-          if (!rep[k]) { rep[k] = t + HOLD_DELAY; move(dx, dy); return; }
-          if (t >= rep[k]) { rep[k] = t + HOLD_RATE; move(dx, dy); }
-        };
+        const dir = (held: boolean, k: "l" | "r" | "u" | "d", dx: number, dy: number) => { if (repeat(held, k, t)) move(dx, dy); };
         dir(l, "l", -1, 0);
         dir(r, "r", 1, 0);
         dir(u, "u", 0, -1);
