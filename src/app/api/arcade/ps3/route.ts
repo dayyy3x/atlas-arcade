@@ -5,6 +5,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { gameBytes } from "@/lib/arcadeDisk";
 import { EMUS, emuBlocked, launchResponse, isOlderPlayStationIso } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 const GAMES_DIR = (process.env.ARCADE_PS3_GAMES ?? "C:\\Games\\PS3");
 const ART_DIR = join(process.cwd(), "public", "arcade", "roms");
 
-type Game = { id: string; name: string; art: string | null; system: "PS3"; file: string; /** Why it can't start, if it can't. */ blocked: string | null };
+type Game = { id: string; name: string; art: string | null; system: "PS3"; file: string; /** The dump's own folder, for its size. */ folder?: string; /** Why it can't start, if it can't. */ blocked: string | null };
 
 function cleanName(base: string): string {
   return base.replace(/\s*\([^)]*\)/g, "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim() || base;
@@ -80,7 +81,7 @@ function scan(): Game[] {
       const id = slug(name);
       if (seen.has(id)) continue;
       seen.add(id);
-      games.push({ id, name, art: ensureArt(id, eboot), system: "PS3", file: eboot, blocked: null });
+      games.push({ id, name, art: ensureArt(id, eboot), system: "PS3", file: eboot, folder: p, blocked: null });
     } else if (top.toLowerCase().endsWith(".iso")) {
       const name = cleanName(top.replace(/\.iso$/i, ""));
       const id = slug(name);
@@ -95,7 +96,8 @@ function scan(): Game[] {
 }
 
 /** What the page gets: everything but the path on disk. */
-const pub = ({ file: _file, ...g }: Game) => g;
+// Its size, but not where it is.
+const pub = ({ file, folder, ...g }: Game) => ({ ...g, bytes: gameBytes(file, folder) });
 
 export function GET() {
   const missing = emuBlocked("rpcs3");

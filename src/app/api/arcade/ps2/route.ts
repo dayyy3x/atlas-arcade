@@ -6,6 +6,7 @@
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { gameBytes } from "@/lib/arcadeDisk";
 import { EMUS, emuBlocked, launchResponse } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +75,8 @@ function biosPresent(): boolean {
 }
 
 /** What the page gets: everything but the path on disk. */
-const pub = ({ file: _file, ...g }: Game) => g;
+// Its size, but not where it is.
+const pub = ({ file, ...g }: Game) => ({ ...g, bytes: gameBytes(file) });
 
 export function GET() {
   const blocked = emuBlocked("pcsx2") ?? (biosPresent() ? null : "Needs a BIOS from your own PS2");

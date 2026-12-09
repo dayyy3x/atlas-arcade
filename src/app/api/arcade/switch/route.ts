@@ -6,6 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gameBytes } from "@/lib/arcadeDisk";
 import { CEMU_HOME, EMUS, emuBlocked, launchResponse } from "@/lib/arcadeEmulators";
 
 export const dynamic = "force-dynamic";
@@ -111,7 +112,8 @@ function scan(): Game[] {
 }
 
 /** What the page gets: everything but the path on disk. */
-const pub = ({ file: _file, ...g }: Game) => g;
+// Its size, but not where it is.
+const pub = ({ file, ...g }: Game) => ({ ...g, bytes: gameBytes(file) });
 
 export function GET() {
   const gone = (dirs: string[], what: string) => (dirs.length && dirs.every((d) => existsSync(d)) ? null : `${what} games folder couldn't be found.`);
