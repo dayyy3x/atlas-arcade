@@ -46,3 +46,14 @@ Each change gets its own branch, named `feature/...` or `fix/...`, and is merged
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ATLAS ARCADE is not affiliated with Sony, Microsoft, Nintendo, Valve or any emulator project. Their names and trademarks belong to them.
+
+## Tests
+
+```
+npm test            # controller reading, game sizes, and the routes that start programs
+npx playwright install chromium
+npm run test:e2e    # drives Arcade in a browser: sidebar, keyboard, controller, menus
+```
+
+Neither needs games, accounts or emulators, and neither starts a game or touches the PC's
+power: the route tests only send requests Arcade must refuse. Both run on every push.
