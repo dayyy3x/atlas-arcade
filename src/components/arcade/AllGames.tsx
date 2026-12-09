@@ -56,6 +56,7 @@ export default function AllGames({
   onClearHistory,
   onRescan, scanning, problems,
   onRename,
+  startQuery = "",
 }: {
   apiRef: RefObject<AllGamesApi | null>;
   games: AnyGame[];
@@ -69,8 +70,10 @@ export default function AllGames({
   problems: string[];
   /** An empty name puts the original back. */
   onRename: (g: AnyGame, name: string) => void;
+  /** Opens already searched for this, e.g. a console or a game from Home. */
+  startQuery?: string;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(startQuery);
   const [zone, setZone] = useState<"bar" | "grid">("grid");
   const [bar, setBar] = useState(0);
   const [at, setAt] = useState(0);
