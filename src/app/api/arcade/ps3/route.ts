@@ -18,6 +18,10 @@ type Game = { id: string; name: string; art: string | null; system: "PS3"; file:
 function cleanName(base: string): string {
   return base.replace(/\s*\([^)]*\)/g, "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim() || base;
 }
+/** "Walking Dead, The - Season Two" → "The Walking Dead - Season Two". */
+function theFirst(name: string): string {
+  return name.replace(/^(.+?), (The|A|An)(?=$| - |: )/, "$2 $1");
+}
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
@@ -81,13 +85,13 @@ function scan(): Game[] {
       const id = slug(name);
       if (seen.has(id)) continue;
       seen.add(id);
-      games.push({ id, name, art: ensureArt(id, eboot), system: "PS3", file: eboot, folder: p, blocked: null });
+      games.push({ id, name: theFirst(name), art: ensureArt(id, eboot), system: "PS3", file: eboot, folder: p, blocked: null });
     } else if (top.toLowerCase().endsWith(".iso")) {
       const name = cleanName(top.replace(/\.iso$/i, ""));
       const id = slug(name);
       if (seen.has(id)) continue;
       seen.add(id);
-      games.push({ id, name, art: artFor(id), system: "PS3", file: p,
+      games.push({ id, name: theFirst(name), art: artFor(id), system: "PS3", file: p,
         blocked: isOlderPlayStationIso(p) ? "This is a PS1 or PS2 disc, so it can't run as a PS3 game" : null });
     }
   }
