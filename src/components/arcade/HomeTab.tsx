@@ -74,6 +74,12 @@ export const HOME_RIGHT_N = COMMUNITY_N + HOME_RECENT_N;
 export const homeFarRows = (friendCount: number) => 1 + friendCount;   // row 0 = profile
 export const homeCentreRow = (trendN: number) => [1, trendN];
 /** What the controller needs from this screen: only Home knows what it is showing. */
+/** An emulated game and the space it takes, for the Library card. */
+export interface DiskGame { key: string; name: string; art: string | null; platform: string; bytes: number }
+
+const CONSOLE_COLOR: Record<string, string> = { Steam: "#66c0f4", PS1: "#c3c9d4", PS2: "#4f6bd8", PS3: "#9aa8ff", Switch: "#e60012", "Wii U": "#00a7e1" };
+const gb = (n: number) => (Math.round(n * 10) / 10).toLocaleString();
+
 export interface HomeApi { playFeatured: () => void; openNews: (i: number) => void }
 export type HomeFocus = { on: boolean; c: number; r: number; s: number };
 
@@ -163,7 +169,7 @@ function SectionHead({ title, action, right, onAction }: { title: string; action
   );
 }
 
-export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; recent: AnyGame[]; lib: Game[]; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
+export default function HomeTab({ apiRef, rail, recent, lib, disk = [], playedWeek = 0, friends, profile, friendsFresh, onRetryFriends, col, onPlay, onLaunch, onOpenProfile, onSeeMore, focus }: { apiRef: RefObject<HomeApi | null>; rail: AnyGame[]; recent: AnyGame[]; lib: Game[]; disk?: DiskGame[]; playedWeek?: number; friends: Friend[]; profile: Profile | null; friendsFresh?: Live | null; onRetryFriends?: () => void; col: number; onPlay: () => void; onLaunch: (g: Game) => void; onOpenProfile: () => void; onSeeMore?: () => void; focus: HomeFocus }) {
   // Real Steam account + real Steam news for the installed games.
   const [news, setNews] = useState<NewsItem[]>([]);
   const [newsFresh, setNewsFresh] = useState<Live | null>(null);
@@ -242,8 +248,16 @@ export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, f
   });
   const shift = -Math.max(0, col - 2) * 20.5;
   const totalGb = lib.reduce((s, g) => s + g.sizeGb, 0);
-  const biggest = [...lib].sort((a, b) => b.sizeGb - a.sizeGb).slice(0, 3);
-  const maxGb = biggest[0]?.sizeGb || 1;
+  // Everything installed on this PC, from every console, in the same units Steam uses.
+  const installs = [
+    ...lib.map((g) => ({ key: `steam:${g.appid}`, name: g.name, platform: "Steam", gb: g.sizeGb, icon: g.portrait, tint: `/api/arcade/steamart?app=${g.appid}&kind=blur` })),
+    ...disk.map((d) => ({ key: d.key, name: d.name, platform: d.platform, gb: d.bytes / 1024 ** 3, icon: d.art ?? "", tint: d.art ?? "" })),
+  ];
+  const allGb = installs.reduce((s, g) => s + g.gb, 0);
+  const consoles = Object.entries(installs.reduce<Record<string, number>>((m, g) => ({ ...m, [g.platform]: (m[g.platform] ?? 0) + g.gb }), {}))
+    .map(([name, size]) => ({ name, gb: size, color: CONSOLE_COLOR[name] ?? T2 })).sort((a, b) => b.gb - a.gb);
+  const biggest = [...installs].sort((a, b) => b.gb - a.gb).slice(0, 3);
+  const maxGb = biggest[0]?.gb || 1;
 
   const F = (c: number, r: number, s = 0) => focus.on && focus.c === c && focus.r === r && focus.s === s;
   const fx = (c: number, r: number, s = 0, base = "ax-i") => `${base}${F(c, r, s) ? " ax-foc" : ""}`;
@@ -552,42 +566,53 @@ export default function HomeTab({ apiRef, rail, recent, lib, friends, profile, f
           </div>
         </Panel>
 
-        {/* Statistics — only things we can actually measure from disk */}
+        {/* Library — what's installed on this PC, across every console */}
         <Panel className="flex-none">
           <div className="flex items-center" style={{ gap: "0.9vmin", marginBottom: "1.4vmin" }}>
             <ClockMark size={2.1} color={T2} />
             <div className="font-semibold" style={{ fontSize: "1.35vmin", lineHeight: 1 }}>Library</div>
-            <span className="ml-auto" style={{ padding: "0.32vmin 0.95vmin", borderRadius: "999px", fontSize: "0.92vmin", lineHeight: 1, background: PANEL_HI, border: `1px solid ${LINE}`, color: T3 }}>Steam</span>
+            <span style={{ marginLeft: "auto", padding: "0.32vmin 0.95vmin", borderRadius: "999px", fontSize: "0.92vmin", lineHeight: 1, background: PANEL_HI, border: `1px solid ${LINE}`, color: T3 }}>
+              {consoles.length === 1 ? consoles[0].name : `${consoles.length} consoles`}
+            </span>
           </div>
 
-          <div style={{ marginBottom: "1.25vmin" }}>
+          <div style={{ marginBottom: "1.2vmin" }}>
             <div className="font-bold" style={{ fontSize: "3.2vmin", lineHeight: 1, letterSpacing: "-0.01em" }}>
-              {totalGb.toLocaleString()}<span style={{ fontSize: "1.5vmin", color: T2, marginLeft: "0.3vmin" }}>GB</span>
+              {gb(allGb)}<span style={{ fontSize: "1.5vmin", color: T2, marginLeft: "0.3vmin" }}>GB</span>
             </div>
-            <div style={{ fontSize: "1.02vmin", color: T3, marginTop: "0.45vmin" }}>installed across {lib.length} games</div>
+            <div style={{ fontSize: "1.02vmin", color: T3, marginTop: "0.45vmin" }}>
+              {installs.length} games installed{playedWeek ? ` · ${playedWeek} played this week` : ""}
+            </div>
           </div>
 
-          <div className="flex" style={{ gap: "0.8vmin", marginBottom: "1.4vmin" }}>
-            {([["Games", String(lib.length)], ["Played 7d", String(lib.filter((g) => g.lastPlayed > Date.now() / 1000 - 604800).length)]] as const).map(([k, v]) => (
-              <div key={k} className="flex-1" style={{ padding: "0.8vmin 0.95vmin", borderRadius: "1vmin", background: PANEL_HI, border: `1px solid ${LINE}` }}>
-                <div style={{ fontSize: "0.92vmin", color: T3, lineHeight: 1 }}>{k}</div>
-                <div className="font-semibold" style={{ fontSize: "1.3vmin", marginTop: "0.4vmin", lineHeight: 1 }}>{v}</div>
-              </div>
+          {/* How the space splits between consoles */}
+          <div className="flex overflow-hidden" role="img" aria-label={consoles.map((c) => `${c.name} ${gb(c.gb)} GB`).join(", ")}
+            style={{ height: "0.6vmin", gap: "0.2vmin", borderRadius: "999px", background: "rgba(255,255,255,0.1)" }}>
+            {consoles.map((c) => <div key={c.name} style={{ flex: `${c.gb} 0 0`, minWidth: "0.4vmin", background: c.color }} />)}
+          </div>
+          <div className="flex flex-wrap" style={{ gap: "0.5vmin 1.3vmin", marginTop: "0.8vmin", marginBottom: "1.5vmin" }}>
+            {consoles.map((c) => (
+              <span key={c.name} className="inline-flex items-center" style={{ gap: "0.5vmin", fontSize: "0.95vmin", color: T2 }}>
+                <span style={{ width: "0.75vmin", height: "0.75vmin", borderRadius: "999px", background: c.color }} />
+                {c.name}<span style={{ color: T3 }}>{gb(c.gb)} GB</span>
+              </span>
             ))}
           </div>
 
           <div style={{ fontSize: "0.95vmin", color: T3, marginBottom: "0.9vmin", letterSpacing: "0.1em", textTransform: "uppercase" }}>Largest installs</div>
           <div className="flex flex-col" style={{ gap: "1vmin" }}>
-            {biggest.map((g, i) => (
-              <div key={g.appid} className="flex items-center" style={{ gap: "0.9vmin" }}>
-                <div className="flex-none" style={{ width: "2vmin", height: "2.5vmin", borderRadius: "0.5vmin", ...img(g.portrait, g.name) }} />
+            {biggest.map((g) => (
+              <div key={g.key} className="flex items-center" style={{ gap: "0.9vmin" }}>
+                <div className="flex-none" style={{ width: "2vmin", height: "2.5vmin", borderRadius: "0.5vmin", ...img(g.icon, g.name) }} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between" style={{ gap: "0.6vmin" }}>
                     <div className="truncate" style={{ fontSize: "1.08vmin" }}>{g.name}</div>
-                    <div className="flex-none font-semibold" style={{ fontSize: "1vmin", color: T2 }}>{g.sizeGb} GB</div>
+                    <div className="flex-none font-semibold" style={{ fontSize: "1vmin", color: T2 }}>{gb(g.gb)} GB</div>
                   </div>
                   <div style={{ marginTop: "0.45vmin", height: "0.42vmin", borderRadius: "999px", background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
-                    <div style={{ width: `${Math.round((g.sizeGb / maxGb) * 100)}%`, height: "100%", borderRadius: "999px", background: ["#fafafa", "#a1a1aa", "#71717a"][i] }} />
+                    {/* The game's own picture squeezed into the bar, so it carries that game's colors. */}
+                    <div style={{ width: `${Math.max(3, Math.round((g.gb / maxGb) * 100))}%`, height: "100%", borderRadius: "999px",
+                      background: `${g.tint ? `url("${g.tint}") center / 100% 100% no-repeat, ` : ""}${CONSOLE_COLOR[g.platform] ?? T2}`, filter: "saturate(1.6) brightness(1.15)" }} />
                   </div>
                 </div>
               </div>

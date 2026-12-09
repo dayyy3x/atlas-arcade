@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { BorderBeam } from "@/components/magicui/border-beam";
 import { BlurFade } from "@/components/magicui/blur-fade";
 import AllGames, { type AllGamesApi, type AnyGame } from "./AllGames";
-import HomeTab, { COMMUNITY_N, HOME_RECENT_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
+import HomeTab, { type DiskGame, COMMUNITY_N, HOME_RECENT_N, HOME_RIGHT_N, homeFarRows, homeCentreRow, live, type Game, type HomeApi, type Friend, type Live } from "./HomeTab";
 import BrandMark from "./BrandMark";
 import RailButton, { RAIL_ICONS, RailStyles } from "./RailButton";
 import { useSidebar } from "./useSidebar";
@@ -367,12 +367,15 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
 
   // Switch library — the real Ryujinx dumps on disk, not the placeholder seed.
   const [swGamesAll, setSwGames] = useState<SwitchGame[]>([]);
+  /** Bytes on disk for emulated games, by "<console>:<id>". */
+  const [diskSizes, setDiskSizes] = useState<Record<string, number>>({});
   const swGames = useMemo(() => dress(swGamesAll, (g) => `switch:${g.id}`, shelf), [swGamesAll, shelf]);
   const swGamesRef = useRef<SwitchGame[]>([]);
   useEffect(() => { swGamesRef.current = swGames; }, [swGames]);
   const loadSwitch = useCallback(() => {
     return fetch("/api/arcade/switch", { cache: "no-store" }).then((r) => r.json())
       .then((d) => {
+        if (Array.isArray(d?.games)) setDiskSizes((s) => ({ ...s, ...Object.fromEntries(d.games.filter((g: { bytes?: number }) => g.bytes).map((g: SwitchGame & { bytes: number }) => [`${g.platform ?? "switch"}:${g.id}`, g.bytes])) }));
         if (Array.isArray(d?.games) && (d.games.length || !d.problem)) setSwGames(d.games.map((g: SwitchGame) => ({ id: g.id, name: g.name, art: g.art, platform: g.platform, blocked: g.blocked })));
         scanned("Switch", d?.problem);
       })
@@ -440,6 +443,16 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
     ...ps1Games.map((g) => ({ id: `ps1:${g.id}`, name: g.name, art: g.art, ps1Id: g.id, needsBios: !ps1Bios })),
     ...ps2Games.map((g) => ({ id: `ps2:${g.id}`, name: g.name, art: g.art, ps2Id: g.id })),
   ], [ps3Games, ps3SteamGames, ps1Games, ps2Games, ps1Bios]);
+  // Emulated games with their size, for the Library card on Home.
+  const diskGames = useMemo<DiskGame[]>(() => {
+    const out: DiskGame[] = [];
+    const add = (key: string, name: string, art: string | null, platform: string) => { const bytes = diskSizes[key]; if (bytes) out.push({ key, name, art, platform, bytes }); };
+    for (const g of ps1GamesAll) add(`ps1:${g.id}`, g.name, g.art, "PS1");
+    for (const g of ps2GamesAll) add(`ps2:${g.id}`, g.name, g.art, "PS2");
+    for (const g of ps3GamesAll) add(`ps3:${g.id}`, g.name, g.art, "PS3");
+    for (const g of swGamesAll) add(`${g.platform ?? "switch"}:${g.id}`, g.name, g.art, g.platform === "wiiu" ? "Wii U" : "Switch");
+    return out;
+  }, [diskSizes, ps1GamesAll, ps2GamesAll, ps3GamesAll, swGamesAll]);
   const loadPs1 = useCallback(() => {
     return Promise.all([
       fetch("/api/arcade/ps1", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
@@ -454,6 +467,8 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
       if (usable(p3)) setPs3Games(list(p3).sort((a, b) => a.name.localeCompare(b.name)));
       if (usable(p2)) setPs2Games(list(p2).sort((a, b) => a.name.localeCompare(b.name)));
       if (p1) setPs1Bios(p1.bios !== false);
+      const sizes = (pre: string, d: { games?: { id: string; bytes?: number }[] } | null) => Object.fromEntries((d?.games ?? []).filter((g) => g.bytes).map((g) => [`${pre}:${g.id}`, g.bytes as number]));
+      setDiskSizes((s) => ({ ...s, ...sizes("ps1", p1), ...sizes("ps2", p2), ...sizes("ps3", p3) }));
       for (const [who, d] of [["PS1", p1], ["PS2", p2], ["PS3", p3]] as const) scanned(who, d ? d.problem : `${who} games couldn't be read.`);
     });
   }, [scanned]);
@@ -1574,6 +1589,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
   ];
   const recent = allGames.filter((g) => g.lastPlayed && !g.hidden).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, HOME_RECENT_N);
   useEffect(() => { railGamesRef.current = homeRail; recentRef.current = recent; });
+  const playedWeek = allGames.filter((g) => g.lastPlayed > Date.now() / 1000 - 604800).length;
 
   const heroTitle = row === 1 && games[col] ? games[col] : active.name;
   const heroSub = active.key === "store"
@@ -1729,7 +1745,7 @@ export default function ArcadeLauncher({ bedRef }: { bedRef: RefObject<HTMLAudio
           paused={!!storeDetail || allOpen || health || cc || !!prompt || !!launching || away} isInstalled={storeInstalled} onOpen={openStoreDetail}
           wishlist={shelf.wishlist} onWish={wish} />
       ) : active.key === "main" ? (
-        <HomeTab apiRef={homeApi} rail={homeRail} recent={recent} lib={lib} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
+        <HomeTab apiRef={homeApi} rail={homeRail} recent={recent} lib={lib} disk={diskGames} playedWeek={playedWeek} friends={friends} profile={profile} friendsFresh={friendsFresh} onRetryFriends={loadFriends} col={col} onPlay={select} onLaunch={launchGame} onOpenProfile={() => setShowProfile(true)} onSeeMore={() => { openAll(true); playSfx("select", "arcade"); }} focus={{ on: row === 1, c: hc, r: hr, s: hs }} />
       ) : (
       <>
       {/* hero */}
